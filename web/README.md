@@ -12,7 +12,7 @@ packaged Expo app in `mobile/` is untouched and can continue to ship independent
   so the OpenAI key stays server-side.
 - **Guardians** — OpenStreetMap (Leaflet) map with browser geolocation and nearby verified guardians.
 - **Safety** — Redis-backed live location sharing, WebSocket activity feed, and a two-step SOS trigger.
-- **Profile** — session details, safety rules, and the configured API endpoint.
+- **Profile** — account and session details, with sign out.
 - **Demo mode** — browser-only test session with sample guardians and SOS alerts (no API required).
 
 Sessions are stored in `localStorage`; realtime updates use a native WebSocket.

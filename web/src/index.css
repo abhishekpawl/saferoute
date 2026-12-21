@@ -58,15 +58,6 @@ textarea {
   outline-offset: 2px;
 }
 
-code.code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85em;
-  background: #f2e8da;
-  border-radius: 6px;
-  padding: 2px 6px;
-  overflow-wrap: anywhere;
-}
-
 /* ---------- App shell ---------- */
 
 .app-shell {
@@ -345,12 +336,6 @@ code.code {
   font-size: 20px;
 }
 
-.section-title-small {
-  color: var(--ink);
-  font-weight: 800;
-  font-size: 18px;
-}
-
 .helper-text {
   color: var(--muted);
   font-size: 14px;
@@ -502,13 +487,42 @@ code.code {
 
 .input,
 .textarea {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: #fffcf8;
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 13px 16px;
   font-size: 16px;
   color: var(--ink);
+}
+
+.input[type="date"] {
+  min-width: 0;
+}
+
+/* iOS Safari gives date inputs native styling and sizing that can overflow the form */
+@supports (-webkit-touch-callout: none) {
+  .input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-height: 50px;
+    line-height: 1.4;
+    text-align: left;
+  }
+}
+
+.input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.input[type="number"]::-webkit-outer-spin-button,
+.input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .input::placeholder,
@@ -527,6 +541,7 @@ code.code {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .field-label {
@@ -539,6 +554,10 @@ code.code {
   display: grid;
   gap: 12px;
   grid-template-columns: 1fr;
+}
+
+.field-grid > * {
+  min-width: 0;
 }
 
 .field-grid-3 {

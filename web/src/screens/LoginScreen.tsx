@@ -13,9 +13,7 @@ export function LoginScreen() {
   const [otp, setOtp] = useState("");
   const [role, setRole] = useState<UserRole>("TRAVELER");
   const [loading, setLoading] = useState(false);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleRequestOtp(event?: FormEvent) {
     event?.preventDefault();
@@ -27,10 +25,7 @@ export function LoginScreen() {
     try {
       setLoading(true);
       setError(null);
-      setNotice(null);
-      const response = await requestOtp({ phone: phone.trim(), name: name.trim(), role });
-      setDevOtp(response.dev_otp ?? null);
-      setNotice(response.dev_otp ? `OTP generated for testing: ${response.dev_otp}` : response.message);
+      await requestOtp({ phone: phone.trim(), name: name.trim(), role });
       setOtp("");
       setStep("otp");
     } catch {
@@ -61,8 +56,6 @@ export function LoginScreen() {
   function handleChangeNumber() {
     setStep("phone");
     setOtp("");
-    setDevOtp(null);
-    setNotice(null);
     setError(null);
   }
 
@@ -153,9 +146,6 @@ export function LoginScreen() {
               />
             </label>
 
-            <p className="helper-text">Test OTP: 123456</p>
-            {devOtp ? <p className="notice-text">Requested OTP: {devOtp}</p> : null}
-            {notice && !devOtp ? <p className="notice-text">{notice}</p> : null}
             {error ? (
               <p className="error-text" role="alert">
                 {error}

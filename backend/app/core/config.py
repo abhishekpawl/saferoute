@@ -21,7 +21,8 @@ class Settings(BaseSettings):
         default="http://localhost:19006,http://localhost:8081,http://localhost:3000",
         alias="CORS_ORIGINS",
     )
-    default_otp_code: str | None = Field(default="123456", alias="DEFAULT_OTP_CODE")
+    # Must be explicitly configured via env; unset generates random OTPs.
+    default_otp_code: str | None = Field(default=None, alias="DEFAULT_OTP_CODE")
     otp_expiry_seconds: int = Field(default=300, alias="OTP_EXPIRY_SECONDS")
     guardian_discovery_radius_km: float = Field(default=10.0, alias="GUARDIAN_DISCOVERY_RADIUS_KM")
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")

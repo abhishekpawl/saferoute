@@ -158,6 +158,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES=1440
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/saferoute
 REDIS_URL=redis://localhost:6379/0
 CORS_ORIGINS=http://localhost:19006,http://localhost:8081,http://localhost:3000
+# Optional fixed OTP override; remove or leave empty to generate random OTPs
 DEFAULT_OTP_CODE=123456
 OTP_EXPIRY_SECONDS=300
 GUARDIAN_DISCOVERY_RADIUS_KM=10
@@ -246,7 +247,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `REDIS_URL` | Yes | Redis connection string |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins |
-| `DEFAULT_OTP_CODE` | No | Development OTP override |
+| `DEFAULT_OTP_CODE` | No | Optional fixed OTP override. Unset generates random OTPs |
 | `OTP_EXPIRY_SECONDS` | No | OTP lifetime |
 | `GUARDIAN_DISCOVERY_RADIUS_KM` | No | Nearby guardian search radius |
 | `OPENAI_API_KEY` | No | Enables planner chat |
@@ -325,7 +326,7 @@ The backend is mounted under `/api/v1`.
 ### Auth
 
 - OTP is currently development-oriented.
-- `DEFAULT_OTP_CODE=123456` is useful for local testing.
+- `DEFAULT_OTP_CODE` is optional and must be configured explicitly; when unset, random OTPs are generated.
 - A production release should replace this with a real SMS or auth provider.
 
 ## Deployment Notes

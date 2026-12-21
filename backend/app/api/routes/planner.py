@@ -1,13 +1,164 @@
-from fastapi import APIRouter
+from datetime import UTC, datetime
 
-from app.schemas.planner import PlannerChatRequest, PlannerChatResponse
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.config import Settings, get_settings
+from app.db.session import get_db_session
+from app.deps import get_current_user
+from app.models import PlannerChat, PlannerMessage, User
+from app.schemas.planner import (
+    PlannerChatMessageIn,
+    PlannerChatMessageOut,
+    PlannerChatRequest,
+    PlannerChatResponse,
+    PlannerChatStateOut,
+)
 from app.services.planner_service import generate_planner_reply
 
 
 router = APIRouter()
 
 
-@router.post("/chat", response_model=PlannerChatResponse)
-async def planner_chat(payload: PlannerChatRequest) -> PlannerChatResponse:
-    return await generate_planner_reply(payload)
+def _chat_limit_message(settings: Settings) -> str:
+    chats = settings.planner_max_chats_per_user
+    followups = settings.planner_max_followups_per_chat
+    chat_label = "chat" if chats == 1 else "chats"
+    followup_label = "follow-up question" if followups == 1 else "follow-up questions"
+    return (
+        "MVP limit reached: SafeRoute planner usage is extremely limited during MVP — "
+        f"each account can have {chats} {chat_label} with {followups} {followup_label} right now. "
+        "Your chat history is saved."
+    )
 
+
+async def _get_user_chat(session: AsyncSession, user_id: str) -> PlannerChat | None:
+    result = await session.execute(
+        select(PlannerChat)
+        .where(PlannerChat.user_id == user_id)
+        .options(selectinload(PlannerChat.messages))
+        .order_by(PlannerChat.created_at.asc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def _to_state(chat: PlannerChat, messages: list[PlannerMessage] | None = None) -> PlannerChatStateOut:
+    settings = get_settings()
+    rows = sorted(messages if messages is not None else list(chat.messages), key=lambda item: item.position)
+    user_messages = sum(1 for item in rows if item.role == "user")
+    follow_ups_used = max(0, user_messages - 1)
+    follow_ups_limit = settings.planner_max_followups_per_chat
+    return PlannerChatStateOut(
+        chat_id=chat.id,
+        mode=str(chat.mode),
+        destination_context=chat.destination_context,
+        messages=[PlannerChatMessageOut.model_validate(item) for item in rows],
+        follow_ups_used=follow_ups_used,
+        follow_ups_limit=follow_ups_limit,
+        can_follow_up=user_messages > 0 and follow_ups_used < follow_ups_limit,
+        created_at=chat.created_at,
+        updated_at=chat.updated_at,
+    )
+
+
+@router.get("/chat", response_model=PlannerChatStateOut | None)
+async def get_planner_chat(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PlannerChatStateOut | None:
+    chat = await _get_user_chat(session, current_user.id)
+    if chat is None:
+        return None
+    return _to_state(chat)
+
+
+@router.post("/chat", response_model=PlannerChatResponse)
+async def planner_chat(
+    payload: PlannerChatRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PlannerChatResponse:
+    settings = get_settings()
+    latest_user_message = next(
+        (message.content.strip() for message in reversed(payload.messages) if message.role == "user"),
+        "",
+    )
+    if not latest_user_message:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a trip brief or follow-up question.",
+        )
+
+    chat = await _get_user_chat(session, current_user.id)
+    if chat is not None and payload.new_chat:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
+
+    if chat is None:
+        chat_count_result = await session.execute(
+            select(func.count()).select_from(PlannerChat).where(PlannerChat.user_id == current_user.id)
+        )
+        if chat_count_result.scalar_one() >= settings.planner_max_chats_per_user:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
+
+        chat = PlannerChat(
+            user_id=current_user.id,
+            mode=payload.mode,
+            destination_context=payload.destination_context,
+        )
+        session.add(chat)
+        await session.flush()
+        prior_messages: list[PlannerMessage] = []
+        next_position = 0
+    else:
+        prior_messages = list(chat.messages)
+        existing_user_messages = sum(1 for item in prior_messages if item.role == "user")
+        follow_ups_used = max(0, existing_user_messages - 1)
+        if existing_user_messages > 0 and follow_ups_used >= settings.planner_max_followups_per_chat:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
+        next_position = max((item.position for item in prior_messages), default=-1) + 1
+
+    user_row = PlannerMessage(
+        chat_id=chat.id,
+        position=next_position,
+        role="user",
+        content=latest_user_message,
+    )
+    session.add(user_row)
+    await session.flush()
+
+    conversation = [*prior_messages, user_row]
+    planner_payload = PlannerChatRequest(
+        mode=str(chat.mode),
+        destination_context=chat.destination_context,
+        messages=[
+            PlannerChatMessageIn(role=item.role, content=item.content)
+            for item in conversation
+        ],
+    )
+    reply = await generate_planner_reply(planner_payload)
+
+    assistant_row = PlannerMessage(
+        chat_id=chat.id,
+        position=next_position + 1,
+        role="assistant",
+        content=reply.reply,
+    )
+    session.add(assistant_row)
+    chat.updated_at = datetime.now(UTC)
+    await session.flush()
+
+    all_messages = [*conversation, assistant_row]
+    await session.commit()
+
+    return PlannerChatResponse(
+        mode=reply.mode,
+        reply=reply.reply,
+        model=reply.model,
+        created_at=reply.created_at,
+        fallback_used=reply.fallback_used,
+        diagnostic=reply.diagnostic,
+        chat=_to_state(chat, all_messages),
+    )

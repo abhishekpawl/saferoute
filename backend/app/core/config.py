@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     guardian_discovery_radius_km: float = Field(default=10.0, alias="GUARDIAN_DISCOVERY_RADIUS_KM")
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-5-mini", alias="OPENAI_MODEL")
+    planner_max_chats_per_user: int = Field(default=1, ge=1, alias="PLANNER_MAX_CHATS_PER_USER")
+    planner_max_followups_per_chat: int = Field(default=1, ge=0, alias="PLANNER_MAX_FOLLOWUPS_PER_CHAT")
 
     @property
     def cors_origins(self) -> list[str]:

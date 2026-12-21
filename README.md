@@ -164,6 +164,8 @@ OTP_EXPIRY_SECONDS=300
 GUARDIAN_DISCOVERY_RADIUS_KM=10
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-5-mini
+PLANNER_MAX_CHATS_PER_USER=1
+PLANNER_MAX_FOLLOWUPS_PER_CHAT=1
 ```
 
 Run the API:
@@ -252,6 +254,8 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `GUARDIAN_DISCOVERY_RADIUS_KM` | No | Nearby guardian search radius |
 | `OPENAI_API_KEY` | No | Enables planner chat |
 | `OPENAI_MODEL` | No | Planner model, defaults to `gpt-5-mini` |
+| `PLANNER_MAX_CHATS_PER_USER` | No | Maximum planner chats per user, defaults to `1` |
+| `PLANNER_MAX_FOLLOWUPS_PER_CHAT` | No | Maximum follow-up questions after the initial brief per chat, defaults to `1` |
 
 ### Mobile
 
@@ -302,13 +306,16 @@ The backend is mounted under `/api/v1`.
 
 ### Planner
 
-- `POST /planner/chat`
+- `GET /planner/chat` (authenticated) — returns the user's saved chat history and limit status
+- `POST /planner/chat` (authenticated) — sends a trip brief or follow-up question, persists both the user and assistant messages, and enforces the configured MVP chat/follow-up limits
 
 ## Product Notes
 
 ### Planner
 
 - Planner calls are routed through the backend so the OpenAI API key stays server-side.
+- Chat history is stored in PostgreSQL per user and per chat, so users can return and continue the conversation.
+- MVP limits are enforced server-side: by default one chat per user and one follow-up question per chat (configurable via `PLANNER_MAX_CHATS_PER_USER` and `PLANNER_MAX_FOLLOWUPS_PER_CHAT`). Exceeding a limit returns a clear message.
 - `Safe` mode emphasizes location choice, movement strategy, night safety, transport reliability, and risk-aware planning.
 - `General` mode emphasizes itinerary, pacing, experiences, transport, and budget.
 - Off-topic prompts are redirected back to trip planning.

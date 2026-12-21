@@ -9,7 +9,8 @@ packaged Expo app in `mobile/` is untouched and can continue to ship independent
 - **Tickets** — air, train, and bus provider comparison with redirect links and a local fallback when
   the backend is unreachable.
 - **Planner** — multi-turn AI trip chat with `Safe` and `General` modes, served through the backend
-  so the OpenAI key stays server-side.
+  so the OpenAI key stays server-side. Chat history is saved in the backend and restored when you
+  return; the MVP allows one chat and one follow-up question per account, with a clear limit message.
 - **Guardians** — OpenStreetMap (Leaflet) map with browser geolocation and nearby verified guardians.
 - **Safety** — Redis-backed live location sharing, WebSocket activity feed, and a two-step SOS trigger.
 - **Profile** — account and session details, with sign out.

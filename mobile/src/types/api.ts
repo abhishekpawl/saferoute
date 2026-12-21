@@ -106,10 +106,28 @@ export type PlannerMessage = {
   content: string;
 };
 
+export type PlannerChatMessage = PlannerMessage & {
+  id?: string;
+  created_at?: string;
+};
+
+export type PlannerChatState = {
+  chat_id: string;
+  mode: PlannerMode;
+  destination_context: string | null;
+  messages: PlannerChatMessage[];
+  follow_ups_used: number;
+  follow_ups_limit: number;
+  can_follow_up: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlannerChatRequest = {
   mode: PlannerMode;
   destination_context?: string | null;
   messages: PlannerMessage[];
+  new_chat?: boolean;
 };
 
 export type PlannerChatResponse = {
@@ -119,4 +137,5 @@ export type PlannerChatResponse = {
   created_at: string;
   fallback_used: boolean;
   diagnostic?: string | null;
+  chat?: PlannerChatState | null;
 };

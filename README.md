@@ -1,6 +1,6 @@
 # SafeRoute
 
-SafeRoute is a mobile-first travel safety and planning platform built for travelers who need trip assistance, trusted local support, and fast escalation tools in one experience. The project combines a React Native mobile app with a FastAPI backend, real-time location workflows, SOS coordination, ticket search redirects, and an AI-powered trip planner.
+SafeRoute is a mobile-first travel safety and planning platform built for travelers who need trip assistance, trusted local support, and fast escalation tools in one experience. The project combines a React Native mobile app, a browser-based web app, and a FastAPI backend with real-time location workflows, SOS coordination, ticket search redirects, and an AI-powered trip planner. Both clients (the Expo mobile app in `mobile/` and the web app in `web/`) talk to the same backend and can be shipped independently.
 
 <p align="center">
   <img src="docs/screenshots/tickets.png" alt="Tickets screen" width="18%" />
@@ -37,6 +37,14 @@ The current MVP includes:
 - TypeScript
 - React Navigation
 - OpenStreetMap tiles via `react-native-maps`
+
+### Web
+
+- React + TypeScript
+- Vite
+- React Router
+- OpenStreetMap tiles via Leaflet
+- Browser Geolocation API and native WebSockets
 
 ### Backend
 
@@ -82,13 +90,15 @@ The current MVP includes:
 ## Architecture
 
 ```text
-[ Expo React Native App ]
-          |
-          v
-[ FastAPI API Layer ]
-    |        |        |
-    v        v        v
-PostgreSQL  Redis   WebSockets
+[ Expo React Native App ]      [ React Web App ]
+            |                          |
+            +------------+-------------+
+                         |
+                         v
+                [ FastAPI API Layer ]
+                  |        |        |
+                  v        v        v
+              PostgreSQL  Redis   WebSockets
 ```
 
 ### Data Responsibilities
@@ -102,7 +112,8 @@ PostgreSQL  Redis   WebSockets
 ```text
 .
 ├── backend/              # FastAPI backend
-├── mobile/               # Expo React Native app
+├── mobile/               # Expo React Native app (packaged app, EAS)
+├── web/                  # React + Vite web app
 ├── docker-compose.yml    # Local Postgres + Redis
 └── README.md
 ```
@@ -200,6 +211,28 @@ Make sure the backend is started with:
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+### 5. Configure and Run the Web App
+
+The web app is a standalone Vite project in `web/` and does not modify the Expo app.
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Port `3000` is already allowed by the backend's default
+`CORS_ORIGINS`, so local development works without backend changes.
+
+Create `web/.env.local` only if your API runs elsewhere:
+
+```env
+VITE_API_URL=http://localhost:8000/api/v1
+```
+
+For production, set `VITE_API_URL=https://saferoute-api-hb6a.onrender.com/api/v1` at build time and
+add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](web/README.md).
+
 ## Environment Variables
 
 ### Backend
@@ -224,6 +257,12 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | Variable | Required | Description |
 |---|---:|---|
 | `EXPO_PUBLIC_API_URL` | Yes | Base URL for the FastAPI backend |
+
+### Web
+
+| Variable | Required | Description |
+|---|---:|---|
+| `VITE_API_URL` | No | Base URL for the FastAPI backend, including `/api/v1`. Defaults to `http://localhost:8000/api/v1` |
 
 ## Core API Surface
 
@@ -293,6 +332,7 @@ Recommended practical setup:
 - PostgreSQL -> Neon or RDS
 - Redis -> Upstash or ElastiCache
 - `mobile/` -> Expo EAS Build
+- `web/` -> Any static host (Vercel, Netlify, Render Static Site, Cloudflare Pages)
 
 High-level sequence:
 
@@ -300,6 +340,8 @@ High-level sequence:
 2. Deploy the FastAPI backend
 3. Point `EXPO_PUBLIC_API_URL` to the live backend
 4. Build mobile binaries with Expo EAS
+5. Deploy `web/` (`npm run build`, output `dist/`) with `VITE_API_URL` pointing to the live backend,
+   and add the web origin to `CORS_ORIGINS` on the backend
 
 ## Current Limitations
 

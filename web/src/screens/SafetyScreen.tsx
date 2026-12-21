@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { request } from "../api/client";
+import { appConfig } from "../config";
 import { useAuth } from "../context/AuthContext";
 import { useRealtime } from "../hooks/useRealtime";
 import { DEFAULT_CENTER, getCurrentPosition } from "../lib/geo";
@@ -118,7 +119,7 @@ export function SafetyScreen() {
           message: sosMessage || undefined,
           status: "OPEN",
           created_at: new Date().toISOString(),
-          notified_guardians: 2,
+          notified_guardians: appConfig.demo.sosNotifiedGuardians,
         });
         setSosStatus("Demo SOS sent. This is a demo alert; no real backend notification was sent.");
         return;

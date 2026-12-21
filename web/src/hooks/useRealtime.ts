@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getRealtimeUrl } from "../api/client";
+import { DEMO_TOKEN } from "../config";
 import type { RealtimeEvent } from "../types/api";
 
 export function useRealtime(token: string | null) {
@@ -9,7 +10,7 @@ export function useRealtime(token: string | null) {
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    if (!token || token === "demo-token") {
+    if (!token || token === DEMO_TOKEN) {
       setConnected(false);
       return;
     }

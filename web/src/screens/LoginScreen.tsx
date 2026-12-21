@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { useAuth } from "../context/AuthContext";
+import { appConfig } from "../config";
 import type { UserRole } from "../types/api";
 
 type LoginStep = "phone" | "otp";
@@ -123,13 +124,15 @@ export function LoginScreen() {
             <button type="submit" className="button button-primary" disabled={loading}>
               {loading ? "Sending..." : "Request OTP"}
             </button>
-            <button
-              type="button"
-              className="button button-ghost"
-              onClick={() => enterDemoMode({ phone, name, role })}
-            >
-              Continue in demo mode
-            </button>
+            {appConfig.demo.enabled ? (
+              <button
+                type="button"
+                className="button button-ghost"
+                onClick={() => enterDemoMode({ phone, name, role })}
+              >
+                Continue in demo mode
+              </button>
+            ) : null}
           </form>
         ) : (
           <form className="login-form" onSubmit={handleVerifyOtp}>
@@ -169,10 +172,12 @@ export function LoginScreen() {
           </form>
         )}
 
-        <p className="login-footnote">
-          Demo mode runs entirely in your browser with sample guardians and SOS alerts. No real alerts
-          are sent.
-        </p>
+        {appConfig.demo.enabled ? (
+          <p className="login-footnote">
+            Demo mode runs entirely in your browser with sample guardians and SOS alerts. No real
+            alerts are sent.
+          </p>
+        ) : null}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { request } from "../api/client";
 import { GuardiansMap } from "../components/GuardiansMap";
+import { appConfig } from "../config";
 import { useAuth } from "../context/AuthContext";
 import {
   DEFAULT_CENTER,
@@ -12,34 +13,19 @@ import {
 import type { Coordinates, Guardian } from "../types/api";
 
 function demoGuardians(center: Coordinates): Guardian[] {
-  return [
-    {
-      id: "demo-guardian-1",
-      user_id: "demo-guardian-user-1",
-      name: "Anaya Sharma",
-      phone_masked: "91******24",
-      rating_average: 4.8,
-      rating_count: 31,
-      is_verified: true,
-      is_active: true,
-      lat: center.lat + 0.006,
-      lng: center.lng + 0.004,
-      distance_km: 0.8,
-    },
-    {
-      id: "demo-guardian-2",
-      user_id: "demo-guardian-user-2",
-      name: "Rohit Mehta",
-      phone_masked: "91******76",
-      rating_average: 4.6,
-      rating_count: 18,
-      is_verified: true,
-      is_active: true,
-      lat: center.lat - 0.004,
-      lng: center.lng + 0.003,
-      distance_km: 0.63,
-    },
-  ];
+  return appConfig.demo.guardians.map((guardian) => ({
+    id: guardian.id,
+    user_id: guardian.user_id,
+    name: guardian.name,
+    phone_masked: guardian.phone_masked,
+    rating_average: guardian.rating_average,
+    rating_count: guardian.rating_count,
+    is_verified: guardian.is_verified,
+    is_active: guardian.is_active,
+    lat: center.lat + guardian.lat_offset,
+    lng: center.lng + guardian.lng_offset,
+    distance_km: guardian.distance_km,
+  }));
 }
 
 export function GuardiansMapScreen() {
@@ -65,11 +51,11 @@ export function GuardiansMapScreen() {
     } catch (error) {
       if (error instanceof GeolocationError) {
         setLocationWarning(
-          `${error.message} Showing the map around Varanasi instead. Use "Refresh" after granting permission.`
+          `${error.message} Showing the default map area instead. Use "Refresh" after granting permission.`
         );
       } else {
         setLocationWarning(
-          "Your location could not be determined. Showing the map around Varanasi instead."
+          "Your location could not be determined. Showing the default map area instead."
         );
       }
     }

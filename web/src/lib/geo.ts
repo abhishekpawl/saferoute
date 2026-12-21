@@ -1,3 +1,4 @@
+import { appConfig } from "../config";
 import type { Coordinates } from "../types/api";
 
 export type BrowserPosition = {
@@ -65,5 +66,5 @@ export function hasGeolocation() {
   return typeof navigator !== "undefined" && "geolocation" in navigator;
 }
 
-// Fallback map center when geolocation is unavailable (Varanasi, India).
-export const DEFAULT_CENTER: Coordinates = { lat: 25.3176, lng: 82.9739 };
+// Fallback map center when geolocation is unavailable (configurable, defaults to Varanasi).
+export const DEFAULT_CENTER: Coordinates = appConfig.map.defaultCenter;

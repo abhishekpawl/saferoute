@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { request, setAccessToken, setUnauthorizedHandler } from "../api/client";
+import { DEMO_TOKEN, appConfig } from "../config";
 import type { AuthSession, OtpRequestResponse, User, UserRole } from "../types/api";
 
 type AuthContextValue = {
@@ -26,7 +27,6 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const TOKEN_KEY = "saferoute-token";
 const USER_KEY = "saferoute-user";
-const DEMO_TOKEN = "demo-token";
 
 function decodeJwtPayload(token: string) {
   try {
@@ -91,7 +91,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const storedToken = window.localStorage.getItem(TOKEN_KEY);
     const storedUser = readStoredUser();
 
-    if (storedToken && isExpiredToken(storedToken)) {
+    if (storedToken && (isExpiredToken(storedToken) || (storedToken === DEMO_TOKEN && !appConfig.demo.enabled))) {
       clearSession();
     } else if (storedToken) {
       setToken(storedToken);
@@ -136,15 +136,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
           });
           persistSession(data.access_token, data.user);
         } catch (error) {
-          // Mirrors the mobile app: the documented test OTP unlocks a local
+          // Mirrors the mobile app: the configured demo OTP unlocks a browser-only
           // demo session when the API is unreachable or the OTP is rejected.
-          if (otp !== "123456") {
+          if (!appConfig.demo.enabled || otp !== appConfig.demo.otpCode) {
             throw error;
           }
 
           const demoUser: User = {
             id: `demo-${phone.replace(/\D/g, "") || "user"}`,
-            name: name?.trim() || "Demo user",
+            name: name?.trim() || appConfig.demo.userName,
             phone,
             role,
             is_verified: role === "TRAVELER",
@@ -155,10 +155,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         }
       },
       enterDemoMode: ({ phone, name, role } = {}) => {
+        if (!appConfig.demo.enabled) {
+          return;
+        }
+
         const demoUser: User = {
           id: "demo-web-user",
-          name: name?.trim() || "Demo traveler",
-          phone: phone?.trim() || "+91 90000 00000",
+          name: name?.trim() || appConfig.demo.userName,
+          phone: phone?.trim() || appConfig.demo.userPhone,
           role: role ?? "TRAVELER",
           is_verified: (role ?? "TRAVELER") === "TRAVELER",
           created_at: new Date().toISOString(),

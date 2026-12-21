@@ -44,11 +44,50 @@ point at a deployed backend.
 
 ## Environment Variables
 
-| Variable | Required | Description |
-|---|---:|---|
-| `VITE_API_URL` | No | FastAPI base URL including `/api/v1`. Defaults to `http://localhost:8000/api/v1` |
+All variables below are optional; defaults preserve the original behavior. They are build-time
+variables, so set them in your hosting provider (Vercel → Project Settings → Environment Variables)
+before building. See `env.example` for a copyable template.
 
-This is a build-time variable: set it in your hosting provider before building.
+### Core
+
+| Variable | Default | Description |
+|---|---|---|
+| `VITE_API_URL` | `http://localhost:8000/api/v1` | FastAPI base URL including `/api/v1` |
+| `VITE_DEFAULT_MAP_LAT` | `25.3176` | Fallback map center latitude when geolocation is denied/unavailable |
+| `VITE_DEFAULT_MAP_LNG` | `82.9739` | Fallback map center longitude |
+
+### Demo Mode
+
+Demo mode is a browser-only session (no backend calls) with sample guardians and simulated SOS.
+Everything about it is controlled by these variables:
+
+| Variable | Default | Description |
+|---|---|---|
+| `VITE_DEMO_MODE_ENABLED` | `true` | Set to `false` to hide "Continue in demo mode", remove the demo footnote, disable the demo-OTP fallback, and clear any stored demo session on load |
+| `VITE_DEMO_OTP_CODE` | `123456` | OTP that unlocks a demo session when `/auth/verify-otp` rejects the code or is unreachable (only when demo mode is enabled) |
+| `VITE_DEMO_USER_NAME` | `Demo traveler` | Name used for the demo session when the login name is left empty |
+| `VITE_DEMO_USER_PHONE` | `+91 90000 00000` | Phone number used when entering demo mode from the login screen with no phone entered |
+| `VITE_DEMO_SOS_NOTIFIED_GUARDIANS` | `2` | Guardian count reported by a simulated demo SOS |
+| `VITE_DEMO_GUARDIANS_JSON` | built-in pair | JSON array overriding the sample guardians shown in demo mode (see below) |
+
+`VITE_DEMO_GUARDIANS_JSON` entries (`lat_offset`/`lng_offset` are relative to the map center):
+
+```json
+[
+  {
+    "name": "Anaya Sharma",
+    "phone_masked": "91******24",
+    "rating_average": 4.8,
+    "rating_count": 31,
+    "lat_offset": 0.006,
+    "lng_offset": 0.004,
+    "distance_km": 0.8
+  }
+]
+```
+
+Invalid JSON falls back to the built-in sample guardians. For a public production deployment, set
+`VITE_DEMO_MODE_ENABLED=false` unless you intentionally want the demo login available.
 
 ## Deploying
 

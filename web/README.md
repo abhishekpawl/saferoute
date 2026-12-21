@@ -64,7 +64,7 @@ Everything about it is controlled by these variables:
 | Variable | Default | Description |
 |---|---|---|
 | `VITE_DEMO_MODE_ENABLED` | `true` | Set to `false` to hide "Continue in demo mode", remove the demo footnote, disable the demo-OTP fallback, and clear any stored demo session on load |
-| `VITE_DEMO_OTP_CODE` | `123456` | OTP that unlocks a demo session when `/auth/verify-otp` rejects the code or is unreachable (only when demo mode is enabled) |
+| `VITE_DEMO_OTP_CODE` | unset | Optional OTP that unlocks a demo session when `/auth/verify-otp` rejects the code or is unreachable (only when demo mode is enabled). Leave unset to disable the demo-OTP fallback |
 | `VITE_DEMO_USER_NAME` | `Demo traveler` | Name used for the demo session when the login name is left empty |
 | `VITE_DEMO_USER_PHONE` | `+91 90000 00000` | Phone number used when entering demo mode from the login screen with no phone entered |
 | `VITE_DEMO_SOS_NOTIFIED_GUARDIANS` | `2` | Guardian count reported by a simulated demo SOS |
@@ -109,7 +109,7 @@ Any static host works (Vercel, Netlify, Render Static Site, Cloudflare Pages, Gi
 - Maps use public OpenStreetMap tiles, same as the mobile app. For production traffic, switch to a
   hosted tile provider.
 - Browser geolocation requires HTTPS in production (localhost is exempt).
-- OTP auth remains development-oriented, same as the mobile app. Use `123456` or demo mode for
-  testing.
+- OTP auth remains development-oriented, same as the mobile app. Use the backend's
+  `DEFAULT_OTP_CODE` (when configured) or the demo login for testing.
 - The backend contract is shared with the mobile app; keep `src/types/api.ts` in sync with
   `mobile/src/types/api.ts` when APIs change.

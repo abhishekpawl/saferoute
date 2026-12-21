@@ -264,7 +264,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 |---|---:|---|
 | `VITE_API_URL` | No | Base URL for the FastAPI backend, including `/api/v1`. Defaults to `http://localhost:8000/api/v1` |
 | `VITE_DEMO_MODE_ENABLED` | No | Enables the browser-only demo login/fallback on the web app (default `true`). Set `false` to disable |
-| `VITE_DEMO_OTP_CODE` | No | OTP that unlocks a demo session (default `123456`) |
+| `VITE_DEMO_OTP_CODE` | No | Optional OTP that unlocks a demo session when the backend rejects/unreachable. Unset by default (demo-OTP fallback disabled) |
 | `VITE_DEMO_GUARDIANS_JSON` | No | JSON array overriding the sample guardians shown in demo mode |
 
 See [`web/README.md`](web/README.md#environment-variables) for all web config variables (demo user,

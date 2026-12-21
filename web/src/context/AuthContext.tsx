@@ -138,7 +138,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         } catch (error) {
           // Mirrors the mobile app: the configured demo OTP unlocks a browser-only
           // demo session when the API is unreachable or the OTP is rejected.
-          if (!appConfig.demo.enabled || otp !== appConfig.demo.otpCode) {
+          if (!appConfig.demo.enabled || !appConfig.demo.otpCode || otp !== appConfig.demo.otpCode) {
             throw error;
           }
 

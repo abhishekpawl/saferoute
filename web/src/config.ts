@@ -7,6 +7,11 @@ function readString(value: string | undefined, fallback: string) {
   return trimmed ? trimmed : fallback;
 }
 
+function readOptionalString(value: string | undefined) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function readBoolean(value: string | undefined, fallback: boolean) {
   if (value === undefined || value.trim() === "") {
     return fallback;
@@ -137,7 +142,8 @@ function readDemoGuardians(value: string | undefined): DemoGuardianConfig[] {
 export const appConfig = {
   demo: {
     enabled: readBoolean(env.VITE_DEMO_MODE_ENABLED, true),
-    otpCode: readString(env.VITE_DEMO_OTP_CODE, "123456"),
+    // Must be explicitly configured; unset disables the demo-OTP fallback.
+    otpCode: readOptionalString(env.VITE_DEMO_OTP_CODE),
     userName: readString(env.VITE_DEMO_USER_NAME, "Demo traveler"),
     userPhone: readString(env.VITE_DEMO_USER_PHONE, "+91 90000 00000"),
     sosNotifiedGuardians: Math.max(0, readInteger(env.VITE_DEMO_SOS_NOTIFIED_GUARDIANS, 2)),

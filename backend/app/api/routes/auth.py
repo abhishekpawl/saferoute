@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -16,6 +17,19 @@ from app.services.otp_service import create_otp, verify_otp
 
 
 router = APIRouter()
+
+
+async def _find_user_by_phone(session: AsyncSession, normalized_phone: str) -> User | None:
+    result = await session.execute(select(User).where(User.phone == normalized_phone))
+    user = result.scalar_one_or_none()
+    if user is not None:
+        return user
+
+    # Legacy rows may have been stored before normalization (e.g. "+91 98765 43210").
+    digits = normalized_phone.lstrip("+")
+    digits_expr = func.regexp_replace(User.phone, r"[^0-9]", "", "g")
+    result = await session.execute(select(User).where(digits_expr == digits))
+    return result.scalars().first()
 
 
 @router.post("/request-otp", response_model=OTPRequestOut)
@@ -39,8 +53,7 @@ async def verify_otp_route(
     if not is_valid:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP")
 
-    result = await session.execute(select(User).where(User.phone == payload.phone))
-    user = result.scalar_one_or_none()
+    user = await _find_user_by_phone(session, payload.phone)
 
     if user is None:
         user = User(
@@ -50,12 +63,32 @@ async def verify_otp_route(
             is_verified=payload.role != RoleEnum.GUARDIAN,
         )
         session.add(user)
-        await session.flush()
-
-        if payload.role == RoleEnum.GUARDIAN:
-            session.add(GuardianProfile(user_id=user.id, is_active=True))
-        await session.commit()
-        await session.refresh(user)
+        try:
+            await session.flush()
+        except IntegrityError:
+            # Another request created the same phone concurrently; reuse that account.
+            await session.rollback()
+            user = await _find_user_by_phone(session, payload.phone)
+            if user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Could not create account for this phone number.",
+                ) from None
+        else:
+            if payload.role == RoleEnum.GUARDIAN:
+                session.add(GuardianProfile(user_id=user.id, is_active=True))
+            await session.commit()
+            await session.refresh(user)
+    elif user.phone != payload.phone:
+        # Normalize the stored phone so the unique constraint guards future logins.
+        user.phone = payload.phone
+        try:
+            await session.commit()
+            await session.refresh(user)
+        except IntegrityError:
+            await session.rollback()
+            result = await session.execute(select(User).where(User.phone == payload.phone))
+            user = result.scalar_one()
 
     token = create_access_token(user.id, expires_delta=timedelta(minutes=get_settings().access_token_expire_minutes))
     return AuthSessionOut(access_token=token, user=UserRead.model_validate(user))

@@ -327,6 +327,7 @@ The backend is mounted under `/api/v1`.
 
 - OTP is currently development-oriented.
 - `DEFAULT_OTP_CODE` is optional and must be configured explicitly; when unset, random OTPs are generated.
+- Phone numbers are normalized (spaces/dashes removed, optional leading `+` kept) before OTP storage and account lookup, so there is only one account per phone number.
 - A production release should replace this with a real SMS or auth provider.
 
 ## Deployment Notes

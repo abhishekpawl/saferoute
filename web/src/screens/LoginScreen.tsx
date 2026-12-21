@@ -3,8 +3,11 @@ import { useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import type { UserRole } from "../types/api";
 
+type LoginStep = "phone" | "otp";
+
 export function LoginScreen() {
   const { requestOtp, verifyOtp, enterDemoMode } = useAuth();
+  const [step, setStep] = useState<LoginStep>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [otp, setOtp] = useState("");
@@ -14,7 +17,8 @@ export function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function handleRequestOtp() {
+  async function handleRequestOtp(event?: FormEvent) {
+    event?.preventDefault();
     if (!phone.trim()) {
       setError("Enter your phone number first so we can send an OTP.");
       return;
@@ -27,6 +31,8 @@ export function LoginScreen() {
       const response = await requestOtp({ phone: phone.trim(), name: name.trim(), role });
       setDevOtp(response.dev_otp ?? null);
       setNotice(response.dev_otp ? `OTP generated for testing: ${response.dev_otp}` : response.message);
+      setOtp("");
+      setStep("otp");
     } catch {
       setError("Could not request an OTP. Check that the SafeRoute API is reachable and try again.");
     } finally {
@@ -36,8 +42,8 @@ export function LoginScreen() {
 
   async function handleVerifyOtp(event?: FormEvent) {
     event?.preventDefault();
-    if (!phone.trim() || !otp.trim()) {
-      setError("Enter your phone number and OTP to continue.");
+    if (!otp.trim()) {
+      setError("Enter the OTP you received to continue.");
       return;
     }
 
@@ -46,10 +52,18 @@ export function LoginScreen() {
       setError(null);
       await verifyOtp({ phone: phone.trim(), otp: otp.trim(), name: name.trim(), role });
     } catch {
-      setError("Login failed. The OTP was invalid or expired.");
+      setError("Login failed. The OTP was invalid or expired. Request a new OTP and try again.");
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleChangeNumber() {
+    setStep("phone");
+    setOtp("");
+    setDevOtp(null);
+    setNotice(null);
+    setError(null);
   }
 
   return (
@@ -63,8 +77,9 @@ export function LoginScreen() {
         <p className="eyebrow">Travel safety network</p>
         <h1 className="login-title">Find trusted local help when it matters most.</h1>
         <p className="subtitle">
-          Sign in as a traveler or guardian. For testing, you can enter the configured fallback OTP
-          directly or continue in demo mode.
+          {step === "phone"
+            ? "Sign in as a traveler or guardian. We will send a one-time password to your phone number."
+            : `Enter the one-time password sent to ${phone.trim()}.`}
         </p>
 
         <div className="role-row" role="group" aria-label="Account role">
@@ -81,70 +96,88 @@ export function LoginScreen() {
           ))}
         </div>
 
-        <form className="login-form" onSubmit={handleVerifyOtp}>
-          <label className="field">
-            <span className="field-label">Your name</span>
-            <input
-              className="input"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Your name"
-              autoComplete="name"
-            />
-          </label>
+        {step === "phone" ? (
+          <form className="login-form" onSubmit={handleRequestOtp}>
+            <label className="field">
+              <span className="field-label">Your name</span>
+              <input
+                className="input"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Your name"
+                autoComplete="name"
+              />
+            </label>
 
-          <label className="field">
-            <span className="field-label">Phone number</span>
-            <input
-              className="input"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="Phone number"
-              type="tel"
-              autoComplete="tel"
-            />
-          </label>
+            <label className="field">
+              <span className="field-label">Phone number</span>
+              <input
+                className="input"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="Phone number"
+                type="tel"
+                autoComplete="tel"
+              />
+            </label>
 
-          <label className="field">
-            <span className="field-label">OTP</span>
-            <input
-              className="input"
-              value={otp}
-              onChange={(event) => setOtp(event.target.value)}
-              placeholder="Enter OTP"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-            />
-          </label>
+            {error ? (
+              <p className="error-text" role="alert">
+                {error}
+              </p>
+            ) : null}
 
-          <p className="helper-text">Test OTP: 123456</p>
-          {devOtp ? <p className="notice-text">Requested OTP: {devOtp}</p> : null}
-          {notice && !devOtp ? <p className="notice-text">{notice}</p> : null}
-          {error ? (
-            <p className="error-text" role="alert">
-              {error}
-            </p>
-          ) : null}
+            <button type="submit" className="button button-primary" disabled={loading}>
+              {loading ? "Sending..." : "Request OTP"}
+            </button>
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => enterDemoMode({ phone, name, role })}
+            >
+              Continue in demo mode
+            </button>
+          </form>
+        ) : (
+          <form className="login-form" onSubmit={handleVerifyOtp}>
+            <label className="field">
+              <span className="field-label">OTP</span>
+              <input
+                className="input"
+                value={otp}
+                onChange={(event) => setOtp(event.target.value)}
+                placeholder="Enter OTP"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+              />
+            </label>
 
-          <button type="submit" className="button button-primary" disabled={loading}>
-            {loading ? "Verifying..." : "Verify & Continue"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={handleRequestOtp}
-            disabled={loading}
-          >
-            {loading ? "Sending..." : "Request OTP Instead"}
-          </button>
-          <button
-            type="button"
-            className="button button-ghost"
-            onClick={() => enterDemoMode({ phone, name, role })}
-          >
-            Continue in demo mode
-          </button>
-        </form>
+            <p className="helper-text">Test OTP: 123456</p>
+            {devOtp ? <p className="notice-text">Requested OTP: {devOtp}</p> : null}
+            {notice && !devOtp ? <p className="notice-text">{notice}</p> : null}
+            {error ? (
+              <p className="error-text" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            <button type="submit" className="button button-primary" disabled={loading}>
+              {loading ? "Verifying..." : "Verify & Continue"}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => void handleRequestOtp()}
+              disabled={loading}
+            >
+              {loading ? "Sending..." : "Resend OTP"}
+            </button>
+            <button type="button" className="button button-ghost" onClick={handleChangeNumber}>
+              Change phone number
+            </button>
+          </form>
+        )}
 
         <p className="login-footnote">
           Demo mode runs entirely in your browser with sample guardians and SOS alerts. No real alerts

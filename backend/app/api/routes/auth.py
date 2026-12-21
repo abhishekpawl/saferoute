@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +14,7 @@ from app.models import GuardianProfile, RoleEnum, User
 from app.schemas.auth import AuthSessionOut, OTPRequestIn, OTPRequestOut, OTPVerifyIn
 from app.schemas.user import UserRead
 from app.services.otp_service import create_otp, verify_otp
+from app.services.rate_limit_service import enforce_ip_rate_limit
 
 
 router = APIRouter()
@@ -33,8 +34,20 @@ async def _find_user_by_phone(session: AsyncSession, normalized_phone: str) -> U
 
 
 @router.post("/request-otp", response_model=OTPRequestOut)
-async def request_otp(payload: OTPRequestIn, redis: Redis = Depends(get_redis)) -> OTPRequestOut:
+async def request_otp(
+    payload: OTPRequestIn,
+    request: Request,
+    redis: Redis = Depends(get_redis),
+) -> OTPRequestOut:
     settings = get_settings()
+    await enforce_ip_rate_limit(
+        request,
+        redis,
+        scope="auth:request_otp",
+        limit=settings.rate_limit_otp_request_per_ip,
+        window_seconds=settings.rate_limit_auth_window_seconds,
+        detail_prefix="Too many OTP requests from this IP address.",
+    )
     code = await create_otp(redis, payload.phone)
     return OTPRequestOut(
         message="OTP generated successfully",
@@ -46,9 +59,19 @@ async def request_otp(payload: OTPRequestIn, redis: Redis = Depends(get_redis)) 
 @router.post("/verify-otp", response_model=AuthSessionOut)
 async def verify_otp_route(
     payload: OTPVerifyIn,
+    request: Request,
     redis: Redis = Depends(get_redis),
     session: AsyncSession = Depends(get_db_session),
 ) -> AuthSessionOut:
+    settings = get_settings()
+    await enforce_ip_rate_limit(
+        request,
+        redis,
+        scope="auth:verify_otp",
+        limit=settings.rate_limit_otp_verify_per_ip,
+        window_seconds=settings.rate_limit_auth_window_seconds,
+        detail_prefix="Too many OTP verification attempts from this IP address.",
+    )
     is_valid = await verify_otp(redis, payload.phone, payload.otp)
     if not is_valid:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP")
@@ -90,5 +113,8 @@ async def verify_otp_route(
             result = await session.execute(select(User).where(User.phone == payload.phone))
             user = result.scalar_one()
 
-    token = create_access_token(user.id, expires_delta=timedelta(minutes=get_settings().access_token_expire_minutes))
+    token = create_access_token(
+        user.id,
+        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+    )
     return AuthSessionOut(access_token=token, user=UserRead.model_validate(user))

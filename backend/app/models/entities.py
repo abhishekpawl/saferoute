@@ -91,6 +91,7 @@ class PlannerChat(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     mode: Mapped[str] = mapped_column(String(16), nullable=False)
     destination_context: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True, index=True)
 
     messages: Mapped[list["PlannerMessage"]] = relationship(
         back_populates="chat",
@@ -108,6 +109,7 @@ class PlannerMessage(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
     chat: Mapped["PlannerChat"] = relationship(back_populates="messages")

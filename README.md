@@ -165,7 +165,18 @@ GUARDIAN_DISCOVERY_RADIUS_KM=10
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-5-mini
 PLANNER_MAX_CHATS_PER_USER=1
+PLANNER_MAX_CHATS_PER_IP=3
 PLANNER_MAX_FOLLOWUPS_PER_CHAT=1
+RATE_LIMIT_ENABLED=true
+# Set to false only when the API is exposed directly without a trusted reverse proxy
+TRUST_PROXY_HEADERS=true
+RATE_LIMIT_REQUESTS_PER_IP=120
+RATE_LIMIT_WINDOW_SECONDS=60
+RATE_LIMIT_OTP_REQUEST_PER_IP=5
+RATE_LIMIT_OTP_VERIFY_PER_IP=10
+RATE_LIMIT_AUTH_WINDOW_SECONDS=600
+RATE_LIMIT_PLANNER_PER_IP=10
+RATE_LIMIT_PLANNER_WINDOW_SECONDS=600
 ```
 
 Run the API:
@@ -255,7 +266,17 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `OPENAI_API_KEY` | No | Enables planner chat |
 | `OPENAI_MODEL` | No | Planner model, defaults to `gpt-5-mini` |
 | `PLANNER_MAX_CHATS_PER_USER` | No | Maximum planner chats per user, defaults to `1` |
+| `PLANNER_MAX_CHATS_PER_IP` | No | Maximum persisted planner chats created from one IP address, defaults to `3` |
 | `PLANNER_MAX_FOLLOWUPS_PER_CHAT` | No | Maximum follow-up questions after the initial brief per chat, defaults to `1` |
+| `RATE_LIMIT_ENABLED` | No | Enables Redis-backed IP rate limiting, defaults to `true` |
+| `TRUST_PROXY_HEADERS` | No | Trust `X-Forwarded-For`/`X-Real-IP` from the hosting proxy, defaults to `true` |
+| `RATE_LIMIT_REQUESTS_PER_IP` | No | Broad per-IP request limit across `/api/v1`, defaults to `120` |
+| `RATE_LIMIT_WINDOW_SECONDS` | No | Window for the broad per-IP limit, defaults to `60` |
+| `RATE_LIMIT_OTP_REQUEST_PER_IP` | No | OTP request attempts per IP, defaults to `5` |
+| `RATE_LIMIT_OTP_VERIFY_PER_IP` | No | OTP verification attempts per IP, defaults to `10` |
+| `RATE_LIMIT_AUTH_WINDOW_SECONDS` | No | Window for OTP auth rate limits, defaults to `600` |
+| `RATE_LIMIT_PLANNER_PER_IP` | No | Planner POST attempts per IP, defaults to `10` |
+| `RATE_LIMIT_PLANNER_WINDOW_SECONDS` | No | Window for planner IP rate limits, defaults to `600` |
 
 ### Mobile
 
@@ -307,15 +328,15 @@ The backend is mounted under `/api/v1`.
 ### Planner
 
 - `GET /planner/chat` (authenticated) — returns the user's saved chat history and limit status
-- `POST /planner/chat` (authenticated) — sends a trip brief or follow-up question, persists both the user and assistant messages, and enforces the configured MVP chat/follow-up limits
+- `POST /planner/chat` (authenticated) — sends a trip brief or follow-up question, persists both the user and assistant messages with the request IP, and enforces the configured per-user and per-IP MVP limits
 
 ## Product Notes
 
 ### Planner
 
 - Planner calls are routed through the backend so the OpenAI API key stays server-side.
-- Chat history is stored in PostgreSQL per user and per chat, so users can return and continue the conversation.
-- MVP limits are enforced server-side: by default one chat per user and one follow-up question per chat (configurable via `PLANNER_MAX_CHATS_PER_USER` and `PLANNER_MAX_FOLLOWUPS_PER_CHAT`). Exceeding a limit returns a clear message.
+- Chat history is stored in PostgreSQL per user and per chat, so users can return and continue the conversation. Each chat and message also stores the client IP address used to create/submit it.
+- MVP limits are enforced server-side: by default one chat per user, at most three chats per IP, and one follow-up question per chat (configurable via `PLANNER_MAX_CHATS_PER_USER`, `PLANNER_MAX_CHATS_PER_IP`, and `PLANNER_MAX_FOLLOWUPS_PER_CHAT`). Exceeding a limit returns a clear message.
 - `Safe` mode emphasizes location choice, movement strategy, night safety, transport reliability, and risk-aware planning.
 - `General` mode emphasizes itinerary, pacing, experiences, transport, and budget.
 - Off-topic prompts are redirected back to trip planning.
@@ -329,6 +350,14 @@ The backend is mounted under `/api/v1`.
 
 - The current flow is redirect-based and does not yet fetch live provider fares.
 - It is structured to support official provider APIs or MCP-based adapters later.
+
+### Rate Limiting
+
+- Redis-backed fixed-window rate limits protect every `/api/v1` route at the IP level (`RATE_LIMIT_REQUESTS_PER_IP` per `RATE_LIMIT_WINDOW_SECONDS`, excluding `/health`).
+- Stricter per-IP limits apply to OTP requests, OTP verification, and planner chat POST requests. Exceeded limits return HTTP `429` with `Retry-After` and `X-RateLimit-*` headers plus a clear error message.
+- The client IP is read from `X-Forwarded-For`/`X-Real-IP` when `TRUST_PROXY_HEADERS=true` (default, suitable for Render/Vercel) and otherwise from the direct socket address.
+- Redis keys themselves include the IP (`rate-limit:<scope>:ip:<ip>`); planner chats and messages persist the IP in PostgreSQL for auditing and the per-IP chat cap.
+- If Redis is unavailable, rate-limit checks fail open so the API stays usable, and a warning is logged.
 
 ### Auth
 

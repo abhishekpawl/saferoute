@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
 
+import { ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { appConfig } from "../config";
 import type { UserRole } from "../types/api";
 
 type LoginStep = "phone" | "otp";
+
+function loginErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.code === "http" && error.status === 429) {
+    return error.message;
+  }
+  return fallback;
+}
 
 export function LoginScreen() {
   const { requestOtp, verifyOtp, enterDemoMode } = useAuth();
@@ -29,8 +37,13 @@ export function LoginScreen() {
       await requestOtp({ phone: phone.trim(), name: name.trim(), role });
       setOtp("");
       setStep("otp");
-    } catch {
-      setError("Could not request an OTP. Check that the SafeRoute API is reachable and try again.");
+    } catch (caught) {
+      setError(
+        loginErrorMessage(
+          caught,
+          "Could not request an OTP. Check that the SafeRoute API is reachable and try again."
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -47,8 +60,13 @@ export function LoginScreen() {
       setLoading(true);
       setError(null);
       await verifyOtp({ phone: phone.trim(), otp: otp.trim(), name: name.trim(), role });
-    } catch {
-      setError("Login failed. The OTP was invalid or expired. Request a new OTP and try again.");
+    } catch (caught) {
+      setError(
+        loginErrorMessage(
+          caught,
+          "Login failed. The OTP was invalid or expired. Request a new OTP and try again."
+        )
+      );
     } finally {
       setLoading(false);
     }

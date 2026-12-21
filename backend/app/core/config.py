@@ -28,7 +28,17 @@ class Settings(BaseSettings):
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-5-mini", alias="OPENAI_MODEL")
     planner_max_chats_per_user: int = Field(default=1, ge=1, alias="PLANNER_MAX_CHATS_PER_USER")
+    planner_max_chats_per_ip: int = Field(default=3, ge=1, alias="PLANNER_MAX_CHATS_PER_IP")
     planner_max_followups_per_chat: int = Field(default=1, ge=0, alias="PLANNER_MAX_FOLLOWUPS_PER_CHAT")
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    trust_proxy_headers: bool = Field(default=True, alias="TRUST_PROXY_HEADERS")
+    rate_limit_requests_per_ip: int = Field(default=120, ge=1, alias="RATE_LIMIT_REQUESTS_PER_IP")
+    rate_limit_window_seconds: int = Field(default=60, ge=1, alias="RATE_LIMIT_WINDOW_SECONDS")
+    rate_limit_otp_request_per_ip: int = Field(default=5, ge=1, alias="RATE_LIMIT_OTP_REQUEST_PER_IP")
+    rate_limit_otp_verify_per_ip: int = Field(default=10, ge=1, alias="RATE_LIMIT_OTP_VERIFY_PER_IP")
+    rate_limit_auth_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_AUTH_WINDOW_SECONDS")
+    rate_limit_planner_per_ip: int = Field(default=10, ge=1, alias="RATE_LIMIT_PLANNER_PER_IP")
+    rate_limit_planner_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_PLANNER_WINDOW_SECONDS")
 
     @property
     def cors_origins(self) -> list[str]:

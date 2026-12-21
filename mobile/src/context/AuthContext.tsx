@@ -118,6 +118,13 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
             SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user)),
           ]);
         } catch (error) {
+          const status =
+            error && typeof error === "object" && "response" in error
+              ? (error as { response?: { status?: number } }).response?.status
+              : undefined;
+          if (status === 429) {
+            throw error;
+          }
           if (otp !== "123456") {
             throw error;
           }

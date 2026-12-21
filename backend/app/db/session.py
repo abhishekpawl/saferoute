@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
@@ -19,4 +20,15 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 async def create_database() -> None:
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        if connection.dialect.name == "postgresql":
+            # create_all does not add columns to tables created by older releases.
+            await connection.execute(
+                text("ALTER TABLE planner_chats ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45)")
+            )
+            await connection.execute(
+                text("ALTER TABLE planner_messages ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45)")
+            )
+            await connection.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_planner_chats_ip_address ON planner_chats (ip_address)")
+            )
 

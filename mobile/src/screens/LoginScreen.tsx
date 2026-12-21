@@ -18,6 +18,20 @@ import { useAuth } from "../context/AuthContext";
 import { palette } from "../theme/theme";
 import { UserRole } from "../types/api";
 
+function authErrorMessage(error: unknown, fallback: string) {
+  const response =
+    error && typeof error === "object" && "response" in error
+      ? (error as { response?: { status?: number; data?: { detail?: unknown } } }).response
+      : undefined;
+  if (response?.status === 429) {
+    const detail = response.data?.detail;
+    if (typeof detail === "string") {
+      return detail;
+    }
+  }
+  return fallback;
+}
+
 export function LoginScreen() {
   const { requestOtp, verifyOtp } = useAuth();
   const [phone, setPhone] = useState("");
@@ -33,7 +47,7 @@ export function LoginScreen() {
       const response = await requestOtp({ phone, name, role });
       setDevOtp(response.dev_otp ?? null);
     } catch (error) {
-      Alert.alert("Could not send OTP", "Check the API server and try again.");
+      Alert.alert("Could not send OTP", authErrorMessage(error, "Check the API server and try again."));
     } finally {
       setLoading(false);
     }
@@ -49,7 +63,7 @@ export function LoginScreen() {
       setLoading(true);
       await verifyOtp({ phone, otp, name, role });
     } catch (error) {
-      Alert.alert("Login failed", "The OTP was invalid or expired.");
+      Alert.alert("Login failed", authErrorMessage(error, "The OTP was invalid or expired."));
     } finally {
       setLoading(false);
     }

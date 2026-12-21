@@ -8,7 +8,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
-import { request, setAccessToken, setUnauthorizedHandler } from "../api/client";
+import { ApiError, request, setAccessToken, setUnauthorizedHandler } from "../api/client";
 import { DEMO_TOKEN, appConfig } from "../config";
 import type { AuthSession, OtpRequestResponse, User, UserRole } from "../types/api";
 
@@ -136,6 +136,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
           });
           persistSession(data.access_token, data.user);
         } catch (error) {
+          if (error instanceof ApiError && error.code === "http" && error.status === 429) {
+            throw error;
+          }
           // Mirrors the mobile app: the configured demo OTP unlocks a browser-only
           // demo session when the API is unreachable or the OTP is rejected.
           if (!appConfig.demo.enabled || !appConfig.demo.otpCode || otp !== appConfig.demo.otpCode) {

@@ -7,6 +7,7 @@ from redis.asyncio import Redis
 
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.core.rate_limit_middleware import IPRateLimitMiddleware
 from app.db.session import create_database
 
 
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(IPRateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

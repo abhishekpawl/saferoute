@@ -1,13 +1,15 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
+from app.core.ip import get_client_ip
 from app.db.session import get_db_session
-from app.deps import get_current_user
+from app.deps import get_current_user, get_redis
 from app.models import PlannerChat, PlannerMessage, User
 from app.schemas.planner import (
     PlannerChatMessageIn,
@@ -17,6 +19,7 @@ from app.schemas.planner import (
     PlannerChatStateOut,
 )
 from app.services.planner_service import generate_planner_reply
+from app.services.rate_limit_service import enforce_ip_rate_limit
 
 
 router = APIRouter()
@@ -31,6 +34,16 @@ def _chat_limit_message(settings: Settings) -> str:
         "MVP limit reached: SafeRoute planner usage is extremely limited during MVP — "
         f"each account can have {chats} {chat_label} with {followups} {followup_label} right now. "
         "Your chat history is saved."
+    )
+
+
+def _ip_chat_limit_message(settings: Settings) -> str:
+    chats = settings.planner_max_chats_per_ip
+    chat_label = "chat" if chats == 1 else "chats"
+    return (
+        "MVP limit reached: SafeRoute planner usage is extremely limited during MVP — "
+        f"only {chats} planner {chat_label} can be started from the same IP address right now. "
+        "Please return to your saved chat or try again later."
     )
 
 
@@ -78,10 +91,22 @@ async def get_planner_chat(
 @router.post("/chat", response_model=PlannerChatResponse)
 async def planner_chat(
     payload: PlannerChatRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
 ) -> PlannerChatResponse:
     settings = get_settings()
+    await enforce_ip_rate_limit(
+        request,
+        redis,
+        scope="planner:chat",
+        limit=settings.rate_limit_planner_per_ip,
+        window_seconds=settings.rate_limit_planner_window_seconds,
+        detail_prefix="Too many planner requests from this IP address.",
+    )
+    client_ip = get_client_ip(request)
+    stored_ip = None if client_ip == "unknown" else client_ip
     latest_user_message = next(
         (message.content.strip() for message in reversed(payload.messages) if message.role == "user"),
         "",
@@ -103,10 +128,21 @@ async def planner_chat(
         if chat_count_result.scalar_one() >= settings.planner_max_chats_per_user:
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
 
+        if stored_ip is not None:
+            ip_chat_count_result = await session.execute(
+                select(func.count()).select_from(PlannerChat).where(PlannerChat.ip_address == stored_ip)
+            )
+            if ip_chat_count_result.scalar_one() >= settings.planner_max_chats_per_ip:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=_ip_chat_limit_message(settings),
+                )
+
         chat = PlannerChat(
             user_id=current_user.id,
             mode=payload.mode,
             destination_context=payload.destination_context,
+            ip_address=stored_ip,
         )
         session.add(chat)
         await session.flush()
@@ -125,6 +161,7 @@ async def planner_chat(
         position=next_position,
         role="user",
         content=latest_user_message,
+        ip_address=stored_ip,
     )
     session.add(user_row)
     await session.flush()
@@ -145,6 +182,7 @@ async def planner_chat(
         position=next_position + 1,
         role="assistant",
         content=reply.reply,
+        ip_address=stored_ip,
     )
     session.add(assistant_row)
     chat.updated_at = datetime.now(UTC)

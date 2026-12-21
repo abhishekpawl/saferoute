@@ -111,6 +111,7 @@ Any static host works (Vercel, Netlify, Render Static Site, Cloudflare Pages, Gi
   hosted tile provider.
 - Browser geolocation requires HTTPS in production (localhost is exempt).
 - OTP auth remains development-oriented, same as the mobile app. Use the backend's
-  `DEFAULT_OTP_CODE` (when configured) or the demo login for testing.
+  `DEFAULT_OTP_CODE` (when configured) or the demo login for testing. Repeated OTP and planner
+  requests are rate-limited per IP by the backend; the web app shows the returned limit message.
 - The backend contract is shared with the mobile app; keep `src/types/api.ts` in sync with
   `mobile/src/types/api.ts` when APIs change.

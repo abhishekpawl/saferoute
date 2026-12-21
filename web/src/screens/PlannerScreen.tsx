@@ -230,29 +230,31 @@ export function PlannerScreen() {
         ) : null}
       </div>
 
-      <div className="composer">
-        <textarea
-          className="composer-input"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={handleComposerKeyDown}
-          placeholder={
-            mode === "SAFE"
-              ? "Ask a follow-up about safety, stays, transport, or itinerary"
-              : "Ask a follow-up about itinerary, food, transport, or budget"
-          }
-          aria-label="Follow-up message"
-          rows={1}
-        />
-        <button
-          type="button"
-          className="button button-dark composer-send"
-          onClick={() => void sendPrompt()}
-          disabled={loading}
-        >
-          {loading ? "..." : "Send"}
-        </button>
-      </div>
+      {hasConversation && !setupExpanded ? (
+        <div className="composer">
+          <textarea
+            className="composer-input"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            placeholder={
+              mode === "SAFE"
+                ? "Ask a follow-up about safety, stays, transport, or itinerary"
+                : "Ask a follow-up about itinerary, food, transport, or budget"
+            }
+            aria-label="Follow-up message"
+            rows={1}
+          />
+          <button
+            type="button"
+            className="button button-dark composer-send"
+            onClick={() => void sendPrompt()}
+            disabled={loading}
+          >
+            {loading ? "..." : "Send"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -159,7 +159,9 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
             model="fallback",
             created_at=datetime.now(UTC),
             fallback_used=True,
-            diagnostic=f"{type(exc).__name__}: {exc}" if settings.is_development else "OpenAI call failed",
+            # Kept in the API response for debugging (the web UI only logs it to the
+            # console, it is never shown to users).
+            diagnostic=f"{type(exc).__name__}: {exc}"[:400],
         )
 
     output_text = _extract_response_text(response)

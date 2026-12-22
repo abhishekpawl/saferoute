@@ -157,6 +157,11 @@ export type PlannerChatResponse = {
   chat?: PlannerChatState | null;
 };
 
+export type PlannerStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "done"; response: PlannerChatResponse }
+  | { type: "error"; detail: string };
+
 export type Coordinates = {
   lat: number;
   lng: number;

@@ -24,6 +24,26 @@ type RequestOptions = {
   auth?: boolean;
 };
 
+type StreamRequestOptions<T> = {
+  body?: unknown;
+  timeoutMs?: number;
+  auth?: boolean;
+  onEvent: (event: T) => void;
+};
+
+async function errorFromResponse(response: Response): Promise<ApiError> {
+  let detail = `Request failed with status ${response.status}.`;
+  try {
+    const data = (await response.json()) as { detail?: unknown };
+    if (typeof data.detail === "string") {
+      detail = data.detail;
+    }
+  } catch {
+    // The response body was not JSON; keep the generic message.
+  }
+  return new ApiError(detail, { status: response.status, code: "http" });
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, timeoutMs = 15000, auth = true } = options;
   const controller = new AbortController();
@@ -45,16 +65,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
 
     if (!response.ok) {
-      let detail = `Request failed with status ${response.status}.`;
-      try {
-        const data = (await response.json()) as { detail?: unknown };
-        if (typeof data.detail === "string") {
-          detail = data.detail;
-        }
-      } catch {
-        // The response body was not JSON; keep the generic message.
-      }
-      throw new ApiError(detail, { status: response.status, code: "http" });
+      throw await errorFromResponse(response);
     }
 
     if (response.status === 204) {
@@ -74,6 +85,111 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError("Could not reach the SafeRoute API.", { status: null, code: "network" });
   } finally {
     window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * POSTs to an SSE endpoint, invoking onEvent for every `data:` JSON payload.
+ * Uses fetch rather than EventSource so auth headers and request bodies work.
+ */
+export async function streamRequest<T = unknown>(
+  path: string,
+  options: StreamRequestOptions<T>
+): Promise<void> {
+  const { body, timeoutMs = 120000, auth = true, onEvent } = options;
+  const controller = new AbortController();
+  let timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  const armTimeout = () => {
+    window.clearTimeout(timeoutId);
+    timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  };
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        Accept: "text/event-stream",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    if (response.status === 401 && unauthorizedHandler) {
+      await unauthorizedHandler();
+    }
+
+    if (!response.ok) {
+      throw await errorFromResponse(response);
+    }
+
+    if (!response.body) {
+      throw new ApiError("The planner did not return a response stream.", {
+        status: null,
+        code: "network",
+      });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    const dispatchBlock = (block: string) => {
+      const dataLines = block
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trimStart());
+      if (dataLines.length === 0) {
+        return;
+      }
+      const raw = dataLines.join("\n").trim();
+      if (!raw || raw === "[DONE]") {
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new ApiError("Received an unexpected response from the planner.", {
+          status: null,
+          code: "network",
+        });
+      }
+      onEvent(parsed as T);
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        armTimeout();
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          dispatchBlock(block);
+        }
+      }
+      buffer += decoder.decode().replace(/\r\n/g, "\n");
+      if (buffer.trim()) {
+        dispatchBlock(buffer);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError("The request timed out.", { status: null, code: "timeout" });
+    }
+    throw new ApiError("Could not reach the SafeRoute API.", { status: null, code: "network" });
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }
 

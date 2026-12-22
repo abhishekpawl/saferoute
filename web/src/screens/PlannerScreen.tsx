@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { ApiError, request } from "../api/client";
+import { ApiError, request, streamRequest } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type {
   PlannerChatResponse,
@@ -19,6 +19,7 @@ import type {
   PlannerLimits,
   PlannerMessage,
   PlannerMode,
+  PlannerStreamEvent,
 } from "../types/api";
 
 const MarkdownMessage = lazy(() =>
@@ -245,12 +246,18 @@ export function PlannerScreen() {
     if (view === "list" || (!hasConversation && !loading && !plannerStatus && !chatNotice)) {
       return;
     }
-    const timeout = window.setTimeout(() => {
+    const scrollToBottom = (behavior: ScrollBehavior) => {
       const node = scrollRef.current;
       if (node) {
-        node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+        node.scrollTo({ top: node.scrollHeight, behavior });
       }
-    }, 80);
+    };
+    if (loading) {
+      scrollToBottom("auto");
+      const interval = window.setInterval(() => scrollToBottom("auto"), 250);
+      return () => window.clearInterval(interval);
+    }
+    const timeout = window.setTimeout(() => scrollToBottom("smooth"), 80);
     return () => window.clearTimeout(timeout);
   }, [chatNotice, hasConversation, loading, messages, plannerStatus, view]);
 
@@ -350,6 +357,8 @@ export function PlannerScreen() {
     setDraft("");
     setError(null);
     setChatNotice(null);
+    // Add an empty assistant bubble immediately; streamed deltas fill it in.
+    setMessages([...nextMessages, { role: "assistant", content: "" }]);
     setLoading(true);
     setPlannerStatus(null);
     setView("chat");
@@ -395,30 +404,56 @@ export function PlannerScreen() {
     }
 
     try {
-      const data = await request<PlannerChatResponse>("/planner/chat", {
-        method: "POST",
-        timeoutMs: 90000,
-        body: {
-          mode: activeMode,
-          destination_context: destinationContext,
-          new_chat: isNewChat || !chat,
-          chat_id: chat?.chat_id ?? null,
-          messages: nextMessages
-            .filter(
-              (message, index) =>
-                !(index === 0 && message.role === "assistant" && message.content === introMessage)
-            )
-            .map((message) => ({ role: message.role, content: message.content })),
+      const requestBody = {
+        mode: activeMode,
+        destination_context: destinationContext,
+        new_chat: isNewChat || !chat,
+        chat_id: chat?.chat_id ?? null,
+        messages: nextMessages
+          .filter(
+            (message, index) =>
+              !(index === 0 && message.role === "assistant" && message.content === introMessage)
+          )
+          .map((message) => ({ role: message.role, content: message.content })),
+      };
+      const streamState: {
+        text: string;
+        reply: PlannerChatResponse | null;
+        error: string | null;
+      } = { text: "", reply: null, error: null };
+
+      await streamRequest<PlannerStreamEvent>("/planner/chat/stream", {
+        timeoutMs: 120000,
+        body: requestBody,
+        onEvent: (event) => {
+          if (event.type === "delta") {
+            streamState.text += event.text;
+            setMessages([...nextMessages, { role: "assistant", content: streamState.text }]);
+          } else if (event.type === "done") {
+            streamState.reply = event.response;
+          } else if (event.type === "error") {
+            streamState.error = event.detail;
+          }
         },
       });
 
+      if (streamState.error) {
+        if (!streamState.text) {
+          setMessages(nextMessages);
+        }
+        setPlannerStatus(streamState.error);
+        return;
+      }
+      if (!streamState.reply) {
+        throw new ApiError("The planner stopped responding.", {
+          status: null,
+          code: "network",
+        });
+      }
+
+      const data = streamState.reply;
       if (data.fallback_used) {
         console.warn("Planner fallback response used.", data.diagnostic);
-        setPlannerStatus(
-          "The AI planner is temporarily unavailable. Showing a basic starting point instead."
-        );
-      } else {
-        setPlannerStatus(null);
       }
 
       if (data.chat) {
@@ -427,6 +462,11 @@ export function PlannerScreen() {
       } else {
         setMessages([...nextMessages, { role: "assistant", content: data.reply }]);
       }
+      setPlannerStatus(
+        data.fallback_used
+          ? "The AI planner is temporarily unavailable. Showing a basic starting point instead."
+          : null
+      );
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "http") {
         setMessages(previousMessages);
@@ -650,37 +690,39 @@ export function PlannerScreen() {
               </div>
             ) : null}
 
-            {messages.map((message, index) => (
-              <div
-                key={`${message.role}-${index}`}
-                className={`bubble ${message.role === "user" ? "user-bubble" : "assistant-bubble"}`}
-              >
-                <p
-                  className={`bubble-label ${
-                    message.role === "user" ? "user-label" : "assistant-label"
-                  }`}
+            {messages.map((message, index) => {
+              const isStreamingMessage =
+                loading && index === messages.length - 1 && message.role === "assistant";
+              return (
+                <div
+                  key={`${message.role}-${index}`}
+                  className={`bubble ${
+                    message.role === "user" ? "user-bubble" : "assistant-bubble"
+                  }${isStreamingMessage ? " assistant-bubble-streaming" : ""}`}
                 >
-                  {message.role === "user"
-                    ? "You"
-                    : mode === "SAFE"
-                      ? "Safe Planner"
-                      : "General Planner"}
-                </p>
-                {message.role === "user" ? (
-                  <p className="bubble-text">{message.content}</p>
-                ) : (
-                  <Suspense fallback={<p className="bubble-text">{message.content}</p>}>
-                    <MarkdownMessage content={message.content} />
-                  </Suspense>
-                )}
-              </div>
-            ))}
-            {loading ? (
-              <div className="bubble assistant-bubble">
-                <p className="bubble-label assistant-label">Planner</p>
-                <p className="bubble-text">Thinking through your trip...</p>
-              </div>
-            ) : null}
+                  <p
+                    className={`bubble-label ${
+                      message.role === "user" ? "user-label" : "assistant-label"
+                    }`}
+                  >
+                    {message.role === "user"
+                      ? "You"
+                      : mode === "SAFE"
+                        ? "Safe Planner"
+                        : "General Planner"}
+                  </p>
+                  {message.role === "user" ? (
+                    <p className="bubble-text">{message.content}</p>
+                  ) : message.content ? (
+                    <Suspense fallback={<p className="bubble-text">{message.content}</p>}>
+                      <MarkdownMessage content={message.content} />
+                    </Suspense>
+                  ) : isStreamingMessage ? (
+                    <p className="bubble-text">Thinking through your trip...</p>
+                  ) : null}
+                </div>
+              );
+            })}
 
             {chatNotice ? (
               <div className="bubble status-card" role="status">

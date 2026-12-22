@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from openai import AsyncOpenAI, NotFoundError
@@ -228,4 +230,184 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
         created_at=datetime.now(UTC),
         fallback_used=False,
         diagnostic=None,
+    )
+
+
+@dataclass(frozen=True)
+class PlannerStreamDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class PlannerStreamComplete:
+    response: PlannerChatResponse
+
+
+PlannerStreamEvent = PlannerStreamDelta | PlannerStreamComplete
+
+
+async def stream_planner_reply(payload: PlannerChatRequest) -> AsyncIterator[PlannerStreamEvent]:
+    """Stream a planner reply from OpenAI as text deltas, falling back safely.
+
+    The final ``PlannerStreamComplete`` carries the metadata the caller needs to
+    persist the assistant message and return the saved chat state.
+    """
+    settings = get_settings()
+    latest_user_message = next(
+        (message.content for message in reversed(payload.messages) if message.role == "user"),
+        "",
+    )
+
+    if not settings.openai_api_key:
+        fallback = _fallback_reply(payload.mode, payload.destination_context, latest_user_message)
+        yield PlannerStreamDelta(text=fallback)
+        yield PlannerStreamComplete(
+            response=PlannerChatResponse(
+                mode=payload.mode,
+                reply=fallback,
+                model="fallback",
+                created_at=datetime.now(UTC),
+                fallback_used=True,
+                diagnostic="OPENAI_API_KEY is not configured on the backend.",
+            )
+        )
+        return
+
+    client = AsyncOpenAI(api_key=settings.openai_api_key)
+    instructions = _instructions_for_mode(payload.mode, payload.destination_context)
+    user_prompt = _conversation_as_text(payload)
+
+    candidate_models = [settings.openai_model]
+    if settings.openai_model != DEFAULT_PLANNER_MODEL:
+        candidate_models.append(DEFAULT_PLANNER_MODEL)
+
+    error: Exception | None = None
+    for index, model in enumerate(candidate_models):
+        text_parts: list[str] = []
+        streamed_any = False
+        try:
+            async with client.responses.stream(
+                model=model,
+                instructions=instructions,
+                input=user_prompt,
+                reasoning={"effort": "low"},
+                text={"verbosity": "high"},
+                max_output_tokens=1800,
+            ) as stream:
+                async for event in stream:
+                    if _get_field(event, "type") != "response.output_text.delta":
+                        continue
+                    delta = _get_field(event, "delta")
+                    if not isinstance(delta, str) or not delta:
+                        continue
+                    text_parts.append(delta)
+                    streamed_any = True
+                    yield PlannerStreamDelta(text=delta)
+
+                final_response = None
+                try:
+                    final_response = await stream.get_final_response()
+                except Exception:
+                    final_response = None
+
+            output_text = "".join(text_parts).strip()
+            if not output_text and final_response is not None:
+                output_text = _extract_response_text(final_response)
+
+            if not output_text:
+                logger.warning(
+                    "Planner stream contained no extractable text",
+                    extra={
+                        "model": model,
+                        "destination": payload.destination_context,
+                        "mode": payload.mode,
+                        "response_id": getattr(final_response, "id", None),
+                    },
+                )
+                fallback = _fallback_reply(
+                    payload.mode, payload.destination_context, latest_user_message
+                )
+                yield PlannerStreamDelta(text=fallback)
+                yield PlannerStreamComplete(
+                    response=PlannerChatResponse(
+                        mode=payload.mode,
+                        reply=fallback,
+                        model="fallback",
+                        created_at=datetime.now(UTC),
+                        fallback_used=True,
+                        diagnostic="OpenAI returned an empty response payload.",
+                    )
+                )
+                return
+
+            yield PlannerStreamComplete(
+                response=PlannerChatResponse(
+                    mode=payload.mode,
+                    reply=output_text,
+                    model=model,
+                    created_at=datetime.now(UTC),
+                    fallback_used=False,
+                    diagnostic=None,
+                )
+            )
+            return
+        except NotFoundError as exc:
+            error = exc
+            if streamed_any:
+                partial = "".join(text_parts).strip()
+                if partial:
+                    note = "\n\nThe planner connection was interrupted before this answer finished. Please ask again to continue."
+                    yield PlannerStreamDelta(text=note)
+                    yield PlannerStreamComplete(
+                        response=PlannerChatResponse(
+                            mode=payload.mode,
+                            reply=f"{partial}{note}",
+                            model=model,
+                            created_at=datetime.now(UTC),
+                            fallback_used=False,
+                            diagnostic=f"{type(exc).__name__}: {exc}"[:400],
+                        )
+                    )
+                    return
+            if index + 1 < len(candidate_models):
+                logger.warning(
+                    "Planner model %s is unavailable (%s); retrying stream with %s",
+                    model,
+                    exc,
+                    candidate_models[index + 1],
+                )
+                continue
+            logger.exception("Planner OpenAI stream failed")
+        except Exception as exc:
+            error = exc
+            logger.exception("Planner OpenAI stream failed")
+            if streamed_any:
+                partial = "".join(text_parts).strip()
+                if partial:
+                    note = "\n\nThe planner connection was interrupted before this answer finished. Please ask again to continue."
+                    yield PlannerStreamDelta(text=note)
+                    yield PlannerStreamComplete(
+                        response=PlannerChatResponse(
+                            mode=payload.mode,
+                            reply=f"{partial}{note}",
+                            model=model,
+                            created_at=datetime.now(UTC),
+                            fallback_used=False,
+                            diagnostic=f"{type(exc).__name__}: {exc}"[:400],
+                        )
+                    )
+                    return
+            break
+
+    fallback = _fallback_reply(payload.mode, payload.destination_context, latest_user_message)
+    yield PlannerStreamDelta(text=fallback)
+    yield PlannerStreamComplete(
+        response=PlannerChatResponse(
+            mode=payload.mode,
+            reply=fallback,
+            model="fallback",
+            created_at=datetime.now(UTC),
+            fallback_used=True,
+            diagnostic=f"{type(error).__name__}: {error}"[:400] if error else "OpenAI call failed",
+        )
     )

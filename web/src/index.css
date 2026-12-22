@@ -1086,6 +1086,28 @@ textarea {
   box-shadow: var(--panel-shadow-soft);
 }
 
+.assistant-bubble-streaming .markdown > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.42em;
+  height: 0.95em;
+  margin-left: 0.16em;
+  vertical-align: -0.12em;
+  border-radius: 2px;
+  background: var(--muted);
+  animation: stream-caret 1s steps(2, start) infinite;
+}
+
+@keyframes stream-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+
 .bubble-label {
   font-weight: 600;
   font-size: 10px;

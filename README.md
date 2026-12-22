@@ -334,6 +334,7 @@ The backend is mounted under `/api/v1`.
 - `GET /planner/chats/{chat_id}` (authenticated) — returns one saved planner chat and its limit status
 - `GET /planner/chat` (authenticated) — returns the user's most recent saved chat (kept for backwards compatibility)
 - `POST /planner/chat` (authenticated) — sends a trip brief or follow-up question (optionally targeting `chat_id`), persists both the user and assistant messages with the request IP, and enforces the configured per-user and per-IP MVP limits
+- `POST /planner/chat/stream` (authenticated) — same inputs and limits, but streams OpenAI text deltas to the web app as Server-Sent Events (`delta`, then `done` with the saved chat state) and persists the assistant reply after generation
 
 ## Product Notes
 
@@ -341,7 +342,7 @@ The backend is mounted under `/api/v1`.
 
 - Planner calls are routed through the backend so the OpenAI API key stays server-side.
 - Chat history is stored in PostgreSQL per user and per chat, so users can return and continue the conversation. Each chat and message also stores the client IP address used to create/submit it.
-- The Planner opens on a list of saved chats; selecting a chat loads it, and `New chat` starts a fresh trip plan. `New chat` is disabled once the configured per-user chat limit is reached.
+- The Planner opens on a list of saved chats; selecting a chat loads it, and `New chat` starts a fresh trip plan. `New chat` is disabled once the configured per-user chat limit is reached. Web replies stream into the chat bubble as they are generated via `POST /planner/chat/stream`; the mobile app can continue using the non-streaming `POST /planner/chat` response.
 - MVP limits are enforced server-side: by default one chat per user, at most three chats per IP, and one follow-up question per chat (configurable via `PLANNER_MAX_CHATS_PER_USER`, `PLANNER_MAX_CHATS_PER_IP`, and `PLANNER_MAX_FOLLOWUPS_PER_CHAT`). Exceeding a limit returns a clear message.
 - `Safe` mode emphasizes location choice, movement strategy, night safety, transport reliability, and risk-aware planning.
 - `General` mode emphasizes itinerary, pacing, experiences, transport, and budget.

@@ -1,7 +1,12 @@
+import json
+import logging
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,7 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
 from app.core.ip import get_client_ip
-from app.db.session import get_db_session
+from app.db.session import AsyncSessionLocal, get_db_session
 from app.deps import get_current_user, get_redis
 from app.models import PlannerChat, PlannerMessage, User
 from app.schemas.planner import (
@@ -21,11 +26,17 @@ from app.schemas.planner import (
     PlannerChatSummaryOut,
     PlannerLimitsOut,
 )
-from app.services.planner_service import generate_planner_reply
+from app.services.planner_service import (
+    PlannerStreamComplete,
+    PlannerStreamDelta,
+    generate_planner_reply,
+    stream_planner_reply,
+)
 from app.services.rate_limit_service import enforce_ip_rate_limit
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _chat_limit_message(settings: Settings) -> str:
@@ -168,14 +179,23 @@ async def get_planner_chat_by_id(
     return _to_state(chat)
 
 
-@router.post("/chat", response_model=PlannerChatResponse)
-async def planner_chat(
+@dataclass
+class _PreparedPlannerTurn:
+    chat: PlannerChat
+    conversation: list[PlannerMessage]
+    planner_payload: PlannerChatRequest
+    stored_ip: str | None
+    next_position: int
+
+
+async def _prepare_planner_turn(
+    *,
     payload: PlannerChatRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db_session),
-    redis: Redis = Depends(get_redis),
-) -> PlannerChatResponse:
+    current_user: User,
+    session: AsyncSession,
+    redis: Redis,
+) -> _PreparedPlannerTurn:
     settings = get_settings()
     await enforce_ip_rate_limit(
         request,
@@ -261,20 +281,44 @@ async def planner_chat(
             for item in conversation
         ],
     )
-    reply = await generate_planner_reply(planner_payload)
+    return _PreparedPlannerTurn(
+        chat=chat,
+        conversation=conversation,
+        planner_payload=planner_payload,
+        stored_ip=stored_ip,
+        next_position=next_position,
+    )
+
+
+@router.post("/chat", response_model=PlannerChatResponse)
+async def planner_chat(
+    payload: PlannerChatRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
+) -> PlannerChatResponse:
+    turn = await _prepare_planner_turn(
+        payload=payload,
+        request=request,
+        current_user=current_user,
+        session=session,
+        redis=redis,
+    )
+    reply = await generate_planner_reply(turn.planner_payload)
 
     assistant_row = PlannerMessage(
-        chat_id=chat.id,
-        position=next_position + 1,
+        chat_id=turn.chat.id,
+        position=turn.next_position + 1,
         role="assistant",
         content=reply.reply,
-        ip_address=stored_ip,
+        ip_address=turn.stored_ip,
     )
     session.add(assistant_row)
-    chat.updated_at = datetime.now(UTC)
+    turn.chat.updated_at = datetime.now(UTC)
     await session.flush()
 
-    all_messages = [*conversation, assistant_row]
+    all_messages = [*turn.conversation, assistant_row]
     await session.commit()
 
     return PlannerChatResponse(
@@ -284,5 +328,126 @@ async def planner_chat(
         created_at=reply.created_at,
         fallback_used=reply.fallback_used,
         diagnostic=reply.diagnostic,
-        chat=_to_state(chat, all_messages),
+        chat=_to_state(turn.chat, all_messages),
+    )
+
+
+def _sse_event(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def _persist_streamed_reply(
+    *,
+    chat_id: str,
+    user_id: str,
+    reply: PlannerChatResponse,
+    stored_ip: str | None,
+) -> PlannerChatResponse:
+    async with AsyncSessionLocal() as final_session:
+        chat = await _get_user_chat(final_session, user_id, chat_id)
+        if chat is None:
+            raise RuntimeError("Planner chat could not be found while saving the streamed reply.")
+        rows = sorted(list(chat.messages), key=lambda item: item.position)
+        next_position = max((item.position for item in rows), default=-1) + 1
+        assistant_row = PlannerMessage(
+            chat_id=chat.id,
+            position=next_position,
+            role="assistant",
+            content=reply.reply,
+            ip_address=stored_ip,
+        )
+        final_session.add(assistant_row)
+        chat.updated_at = datetime.now(UTC)
+        await final_session.flush()
+        state = _to_state(chat, [*rows, assistant_row])
+        await final_session.commit()
+
+    return PlannerChatResponse(
+        mode=reply.mode,
+        reply=reply.reply,
+        model=reply.model,
+        created_at=reply.created_at,
+        fallback_used=reply.fallback_used,
+        diagnostic=reply.diagnostic,
+        chat=state,
+    )
+
+
+@router.post("/chat/stream")
+async def planner_chat_stream(
+    payload: PlannerChatRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
+) -> StreamingResponse:
+    turn = await _prepare_planner_turn(
+        payload=payload,
+        request=request,
+        current_user=current_user,
+        session=session,
+        redis=redis,
+    )
+    # Commit the chat and user message before the response starts streaming;
+    # a separate session persists the assistant reply when generation finishes.
+    await session.commit()
+    chat_id = turn.chat.id
+    user_id = current_user.id
+    stored_ip = turn.stored_ip
+    planner_payload = turn.planner_payload
+
+    async def event_stream() -> AsyncIterator[str]:
+        completed: PlannerChatResponse | None = None
+        try:
+            async for event in stream_planner_reply(planner_payload):
+                if isinstance(event, PlannerStreamDelta):
+                    yield _sse_event({"type": "delta", "text": event.text})
+                elif isinstance(event, PlannerStreamComplete):
+                    completed = event.response
+        except Exception:
+            logger.exception("Planner chat stream failed")
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "detail": "The planner could not finish the response. Please try again.",
+                }
+            )
+            return
+
+        if completed is None:
+            logger.error("Planner chat stream ended without a completed reply")
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "detail": "The planner could not finish the response. Please try again.",
+                }
+            )
+            return
+
+        try:
+            saved = await _persist_streamed_reply(
+                chat_id=chat_id,
+                user_id=user_id,
+                reply=completed,
+                stored_ip=stored_ip,
+            )
+        except Exception:
+            logger.exception("Could not persist streamed planner reply")
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "detail": "Could not save the planner reply. Please try again.",
+                }
+            )
+            return
+
+        yield _sse_event({"type": "done", "response": saved.model_dump(mode="json")})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )

@@ -19,6 +19,7 @@ type AuthContextValue = {
   isDemoSession: boolean;
   requestOtp: (input: { phone: string; name?: string; role: UserRole }) => Promise<OtpRequestResponse>;
   verifyOtp: (input: { phone: string; otp: string; name?: string; role: UserRole }) => Promise<void>;
+  signInWithGoogle: (input: { credential: string; role: UserRole }) => Promise<void>;
   enterDemoMode: (input?: { phone?: string; name?: string; role?: UserRole }) => void;
   signOut: () => void;
 };
@@ -158,6 +159,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
           persistSession(DEMO_TOKEN, demoUser);
         }
+      },
+      signInWithGoogle: async ({ credential, role }) => {
+        const data = await request<AuthSession>("/auth/google", {
+          method: "POST",
+          body: { credential, role },
+          auth: false,
+          timeoutMs: 45000,
+        });
+        persistSession(data.access_token, data.user);
       },
       enterDemoMode: ({ phone, name, role } = {}) => {
         if (!appConfig.demo.enabled) {

@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { ApiError } from "../api/client";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { useAuth } from "../context/AuthContext";
 import { appConfig } from "../config";
 import type { UserRole } from "../types/api";
@@ -39,13 +40,15 @@ function loginErrorMessage(error: unknown, fallback: string): string {
 }
 
 export function LoginScreen() {
-  const { requestOtp, verifyOtp, enterDemoMode } = useAuth();
+  const { requestOtp, verifyOtp, signInWithGoogle, enterDemoMode } = useAuth();
   const [step, setStep] = useState<LoginStep>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(emptyOtp);
   const [role, setRole] = useState<UserRole>("TRAVELER");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleUnavailable, setGoogleUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const otpValue = otpDigits.join("");
@@ -119,6 +122,21 @@ export function LoginScreen() {
     setStep("phone");
     setOtpDigits(emptyOtp());
     setError(null);
+  }
+
+  async function handleGoogleCredential(credential: string) {
+    if (googleLoading) {
+      return;
+    }
+    try {
+      setGoogleLoading(true);
+      setError(null);
+      await signInWithGoogle({ credential, role });
+    } catch (caught) {
+      setError(loginErrorMessage(caught, "Google sign-in failed. Please try again."));
+    } finally {
+      setGoogleLoading(false);
+    }
   }
 
   function handleOtpChange(index: number, rawValue: string) {
@@ -218,6 +236,24 @@ export function LoginScreen() {
             </button>
           ))}
         </div>
+
+        {step === "phone" && appConfig.google.clientId ? (
+          <div className="google-signin-section">
+            {googleUnavailable ? (
+              <p className="login-footnote">Google sign-in is unavailable right now.</p>
+            ) : (
+              <GoogleSignInButton
+                clientId={appConfig.google.clientId}
+                busy={googleLoading}
+                onCredential={(credential) => void handleGoogleCredential(credential)}
+                onUnavailable={() => setGoogleUnavailable(true)}
+              />
+            )}
+            <div className="login-divider">
+              <span>or continue with phone</span>
+            </div>
+          </div>
+        ) : null}
 
         {step === "phone" ? (
           <form className="login-form" onSubmit={handleRequestOtp}>

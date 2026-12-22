@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     )
     # Must be explicitly configured via env; unset generates random OTPs.
     default_otp_code: str | None = Field(default=None, alias="DEFAULT_OTP_CODE")
+    google_client_id: str | None = Field(default=None, alias="GOOGLE_CLIENT_ID")
     otp_expiry_seconds: int = Field(default=300, alias="OTP_EXPIRY_SECONDS")
     guardian_discovery_radius_km: float = Field(default=10.0, alias="GUARDIAN_DISCOVERY_RADIUS_KM")
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
@@ -38,6 +39,7 @@ class Settings(BaseSettings):
     rate_limit_window_seconds: int = Field(default=60, ge=1, alias="RATE_LIMIT_WINDOW_SECONDS")
     rate_limit_otp_request_per_ip: int = Field(default=5, ge=1, alias="RATE_LIMIT_OTP_REQUEST_PER_IP")
     rate_limit_otp_verify_per_ip: int = Field(default=10, ge=1, alias="RATE_LIMIT_OTP_VERIFY_PER_IP")
+    rate_limit_google_auth_per_ip: int = Field(default=20, ge=1, alias="RATE_LIMIT_GOOGLE_AUTH_PER_IP")
     rate_limit_auth_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_AUTH_WINDOW_SECONDS")
     rate_limit_planner_per_ip: int = Field(default=10, ge=1, alias="RATE_LIMIT_PLANNER_PER_IP")
     rate_limit_planner_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_PLANNER_WINDOW_SECONDS")

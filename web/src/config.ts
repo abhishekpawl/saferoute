@@ -140,6 +140,10 @@ function readDemoGuardians(value: string | undefined): DemoGuardianConfig[] {
 }
 
 export const appConfig = {
+  google: {
+    // Public OAuth client ID; unset hides the Google sign-in button.
+    clientId: readOptionalString(env.VITE_GOOGLE_CLIENT_ID),
+  },
   demo: {
     enabled: readBoolean(env.VITE_DEMO_MODE_ENABLED, true),
     // Must be explicitly configured; unset disables the demo-OTP fallback.

@@ -3,7 +3,8 @@ export type UserRole = "TRAVELER" | "GUARDIAN";
 export type User = {
   id: string;
   name: string;
-  phone: string;
+  phone: string | null;
+  email?: string | null;
   role: UserRole;
   is_verified: boolean;
   created_at: string;

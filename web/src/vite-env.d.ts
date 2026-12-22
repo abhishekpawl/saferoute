@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_URL?: string;
+  readonly VITE_GOOGLE_CLIENT_ID?: string;
   readonly VITE_DEMO_MODE_ENABLED?: string;
   readonly VITE_DEMO_OTP_CODE?: string;
   readonly VITE_DEMO_USER_NAME?: string;

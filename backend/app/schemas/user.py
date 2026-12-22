@@ -10,7 +10,8 @@ class UserRead(BaseModel):
 
     id: str
     name: str
-    phone: str
+    phone: str | None
+    email: str | None = None
     role: RoleEnum
     is_verified: bool
     created_at: datetime

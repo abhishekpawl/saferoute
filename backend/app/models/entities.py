@@ -36,7 +36,8 @@ class User(TimestampMixin, Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True, nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True, nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
     role: Mapped[RoleEnum] = mapped_column(Enum(RoleEnum), nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True, index=True)
@@ -44,6 +45,18 @@ class User(TimestampMixin, Base):
     guardian_profile: Mapped["GuardianProfile | None"] = relationship(back_populates="user", uselist=False)
     reviews_written: Mapped[list["Review"]] = relationship(back_populates="traveler")
     sos_events: Mapped[list["SOSEvent"]] = relationship(back_populates="traveler")
+
+
+class OAuthAccount(Base):
+    __tablename__ = "oauth_accounts"
+
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    provider_subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class UserDevice(Base):

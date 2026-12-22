@@ -12,10 +12,17 @@ from app.core.ip import get_client_ip
 from app.core.security import create_access_token
 from app.db.session import get_db_session
 from app.deps import get_redis
-from app.models import GuardianProfile, PlannerChat, RoleEnum, User
-from app.schemas.auth import AuthSessionOut, OTPRequestIn, OTPRequestOut, OTPVerifyIn
+from app.models import GuardianProfile, OAuthAccount, PlannerChat, RoleEnum, User
+from app.schemas.auth import AuthSessionOut, GoogleAuthIn, OTPRequestIn, OTPRequestOut, OTPVerifyIn
 from app.schemas.user import UserRead
 from app.services.device_service import device_has_existing_user, link_user_device
+from app.services.google_auth_service import (
+    GoogleAuthConfigurationError,
+    GoogleAuthUnavailableError,
+    GoogleAuthVerificationError,
+    GoogleIdentity,
+    verify_google_credential,
+)
 from app.services.otp_service import create_otp, verify_otp
 from app.services.rate_limit_service import enforce_ip_rate_limit
 
@@ -222,6 +229,160 @@ async def verify_otp_route(
                 await link_user_device(session, device_id=device_id, user_id=user.id)
                 await session.commit()
                 await session.refresh(user)
+
+    token = create_access_token(
+        user.id,
+        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+    )
+    return AuthSessionOut(access_token=token, user=UserRead.model_validate(user))
+
+
+async def _find_google_account(session: AsyncSession, subject: str) -> OAuthAccount | None:
+    result = await session.execute(
+        select(OAuthAccount).where(
+            OAuthAccount.provider == "google",
+            OAuthAccount.provider_subject == subject,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def _find_user_by_email(session: AsyncSession, email: str) -> User | None:
+    result = await session.execute(select(User).where(User.email == email))
+    return result.scalar_one_or_none()
+
+
+def _google_display_name(identity: GoogleIdentity) -> str:
+    if identity.name:
+        return identity.name[:120]
+    if identity.email and "@" in identity.email:
+        local_part = identity.email.split("@", 1)[0].strip()
+        if local_part:
+            return local_part[:120]
+    return "Google user"
+
+
+@router.post("/google", response_model=AuthSessionOut)
+async def google_auth_route(
+    payload: GoogleAuthIn,
+    request: Request,
+    redis: Redis = Depends(get_redis),
+    session: AsyncSession = Depends(get_db_session),
+) -> AuthSessionOut:
+    settings = get_settings()
+    await enforce_ip_rate_limit(
+        request,
+        redis,
+        scope="auth:google",
+        limit=settings.rate_limit_google_auth_per_ip,
+        window_seconds=settings.rate_limit_auth_window_seconds,
+        detail_prefix="Too many Google sign-in attempts from this address.",
+    )
+    try:
+        identity = await verify_google_credential(payload.credential)
+    except GoogleAuthConfigurationError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not available right now.",
+        ) from None
+    except GoogleAuthVerificationError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not verify your Google sign-in. Please try again.",
+        ) from None
+    except GoogleAuthUnavailableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not available right now.",
+        ) from None
+
+    stored_ip = _client_ip_or_none(request)
+    device_id = get_device_id(request)
+    verified_email = identity.email if identity.email_verified else None
+
+    account = await _find_google_account(session, identity.subject)
+    user = await session.get(User, account.user_id) if account is not None else None
+
+    if user is None:
+        if verified_email:
+            user = await _find_user_by_email(session, verified_email)
+        if user is None:
+            if await _signup_guard_blocks(session, stored_ip=stored_ip, device_id=device_id):
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=_signup_guard_message(),
+                )
+            user = User(
+                phone=None,
+                email=verified_email,
+                name=_google_display_name(identity),
+                role=payload.role,
+                is_verified=payload.role != RoleEnum.GUARDIAN,
+                ip_address=stored_ip,
+            )
+            session.add(user)
+            try:
+                await session.flush()
+            except IntegrityError:
+                await session.rollback()
+                account = await _find_google_account(session, identity.subject)
+                user = await session.get(User, account.user_id) if account is not None else None
+                if user is None and verified_email:
+                    user = await _find_user_by_email(session, verified_email)
+                if user is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Could not sign in with this Google account. Please try again.",
+                    ) from None
+            else:
+                if payload.role == RoleEnum.GUARDIAN:
+                    session.add(GuardianProfile(user_id=user.id, is_active=True))
+
+        if account is None:
+            account = await _find_google_account(session, identity.subject)
+        if account is None:
+            account = OAuthAccount(
+                provider="google",
+                provider_subject=identity.subject,
+                user_id=user.id,
+                email=identity.email,
+            )
+            session.add(account)
+
+    if account is not None and identity.email and account.email != identity.email:
+        account.email = identity.email
+    if stored_ip is not None and user.ip_address != stored_ip:
+        user.ip_address = stored_ip
+    await link_user_device(session, device_id=device_id, user_id=user.id)
+
+    try:
+        await session.commit()
+        await session.refresh(user)
+    except IntegrityError:
+        await session.rollback()
+        account = await _find_google_account(session, identity.subject)
+        user = await session.get(User, account.user_id) if account is not None else None
+        if user is None and verified_email:
+            user = await _find_user_by_email(session, verified_email)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Could not sign in with this Google account. Please try again.",
+            ) from None
+        if account is None:
+            session.add(
+                OAuthAccount(
+                    provider="google",
+                    provider_subject=identity.subject,
+                    user_id=user.id,
+                    email=identity.email,
+                )
+            )
+        if stored_ip is not None and user.ip_address != stored_ip:
+            user.ip_address = stored_ip
+        await link_user_device(session, device_id=device_id, user_id=user.id)
+        await session.commit()
+        await session.refresh(user)
 
     token = create_access_token(
         user.id,

@@ -35,6 +35,15 @@ async def create_database() -> None:
                 text("ALTER TABLE users ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45)")
             )
             await connection.execute(
+                text("ALTER TABLE users ALTER COLUMN phone DROP NOT NULL")
+            )
+            await connection.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255)")
+            )
+            await connection.execute(
+                text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)")
+            )
+            await connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_users_ip_address ON users (ip_address)")
             )
             # Legacy accounts created before users stored an IP can often be

@@ -8,7 +8,8 @@ export function ProfileScreen() {
       <section className="card">
         <h1 className="profile-title">{user?.name}</h1>
         <p className="meta-text">Role: {user?.role}</p>
-        <p className="meta-text">Phone: {user?.phone}</p>
+        {user?.phone ? <p className="meta-text">Phone: {user.phone}</p> : null}
+        {user?.email ? <p className="meta-text">Email: {user.email}</p> : null}
         <p className="meta-text">
           Verified: {user?.is_verified ? "Yes" : "Pending guardian verification"}
         </p>

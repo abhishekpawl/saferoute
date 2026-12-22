@@ -48,3 +48,8 @@ class AuthSessionOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserRead
+
+
+class GoogleAuthIn(BaseModel):
+    credential: str = Field(min_length=20, max_length=8192)
+    role: RoleEnum = RoleEnum.TRAVELER

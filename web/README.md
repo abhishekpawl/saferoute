@@ -54,6 +54,7 @@ before building. See `env.example` for a copyable template.
 | Variable | Default | Description |
 |---|---|---|
 | `VITE_API_URL` | `http://localhost:8000/api/v1` | FastAPI base URL including `/api/v1` |
+| `VITE_GOOGLE_CLIENT_ID` | unset | Public Google OAuth Web client ID. When set, the login screen renders Google's "Continue with Google" button and posts the returned ID token to `/auth/google`. The backend must use the same client ID in `GOOGLE_CLIENT_ID`. Leave unset to hide Google sign-in |
 | `VITE_DEFAULT_MAP_LAT` | `25.3176` | Fallback map center latitude when geolocation is denied/unavailable |
 | `VITE_DEFAULT_MAP_LNG` | `82.9739` | Fallback map center longitude |
 
@@ -113,5 +114,14 @@ Any static host works (Vercel, Netlify, Render Static Site, Cloudflare Pages, Gi
 - OTP auth remains development-oriented, same as the mobile app. Use the backend's
   `DEFAULT_OTP_CODE` (when configured) or the demo login for testing. Repeated OTP and planner
   requests are rate-limited per IP by the backend; the web app shows the returned limit message.
+- Google Sign-In uses Google Identity Services with the public client ID only; no client secret is
+  stored in the web app. Email and phone OTP remain available as fallback sign-in methods, and the
+  mobile app is unchanged. New Google accounts still follow the backend's one-account-per-IP/device
+  early-access guard.
+- To enable Google Sign-In: create an OAuth 2.0 Web client ID in Google Cloud Console, add
+  `http://localhost:3000` and your deployed web origin (for example
+  `https://saferoute-ecru-xi.vercel.app`) under **Authorized JavaScript origins**, then set the same
+  client ID as `GOOGLE_CLIENT_ID` on the backend and `VITE_GOOGLE_CLIENT_ID` on the web host.
+  Redeploy both. No OAuth client secret or redirect URI is needed for this flow.
 - The backend contract is shared with the mobile app; keep `src/types/api.ts` in sync with
   `mobile/src/types/api.ts` when APIs change.

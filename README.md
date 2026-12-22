@@ -160,6 +160,8 @@ REDIS_URL=redis://localhost:6379/0
 CORS_ORIGINS=http://localhost:19006,http://localhost:8081,http://localhost:3000
 # Optional fixed OTP override; remove or leave empty to generate random OTPs
 DEFAULT_OTP_CODE=123456
+# Public Google OAuth Web client ID (same value as the web app's VITE_GOOGLE_CLIENT_ID)
+# GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OTP_EXPIRY_SECONDS=300
 GUARDIAN_DISCOVERY_RADIUS_KM=10
 OPENAI_API_KEY=
@@ -176,6 +178,7 @@ RATE_LIMIT_REQUESTS_PER_IP=120
 RATE_LIMIT_WINDOW_SECONDS=60
 RATE_LIMIT_OTP_REQUEST_PER_IP=5
 RATE_LIMIT_OTP_VERIFY_PER_IP=10
+RATE_LIMIT_GOOGLE_AUTH_PER_IP=20
 RATE_LIMIT_AUTH_WINDOW_SECONDS=600
 RATE_LIMIT_PLANNER_PER_IP=10
 RATE_LIMIT_PLANNER_WINDOW_SECONDS=600
@@ -240,10 +243,12 @@ npm run dev
 Open `http://localhost:3000`. Port `3000` is already allowed by the backend's default
 `CORS_ORIGINS`, so local development works without backend changes.
 
-Create `web/.env.local` only if your API runs elsewhere:
+Create `web/.env.local` only if your API runs elsewhere, or to enable Google Sign-In:
 
 ```env
 VITE_API_URL=http://localhost:8000/api/v1
+# Public OAuth Web client ID; must match GOOGLE_CLIENT_ID on the backend
+VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 ```
 
 For production, set `VITE_API_URL=https://saferoute-api-hb6a.onrender.com/api/v1` at build time and
@@ -263,6 +268,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `REDIS_URL` | Yes | Redis connection string |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins |
 | `DEFAULT_OTP_CODE` | No | Optional fixed OTP override. Unset generates random OTPs |
+| `GOOGLE_CLIENT_ID` | No | Public Google OAuth Web client ID used to verify ID tokens from the web "Continue with Google" button. Unset disables `/auth/google` |
 | `OTP_EXPIRY_SECONDS` | No | OTP lifetime |
 | `GUARDIAN_DISCOVERY_RADIUS_KM` | No | Nearby guardian search radius |
 | `OPENAI_API_KEY` | No | Enables planner chat |
@@ -278,7 +284,8 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `RATE_LIMIT_WINDOW_SECONDS` | No | Window for the broad per-IP limit, defaults to `60` |
 | `RATE_LIMIT_OTP_REQUEST_PER_IP` | No | OTP request attempts per IP, defaults to `5` |
 | `RATE_LIMIT_OTP_VERIFY_PER_IP` | No | OTP verification attempts per IP, defaults to `10` |
-| `RATE_LIMIT_AUTH_WINDOW_SECONDS` | No | Window for OTP auth rate limits, defaults to `600` |
+| `RATE_LIMIT_GOOGLE_AUTH_PER_IP` | No | Google sign-in attempts per IP, defaults to `20` |
+| `RATE_LIMIT_AUTH_WINDOW_SECONDS` | No | Window for OTP/Google auth rate limits, defaults to `600` |
 | `RATE_LIMIT_PLANNER_PER_IP` | No | Planner POST attempts per IP, defaults to `10` |
 | `RATE_LIMIT_PLANNER_WINDOW_SECONDS` | No | Window for planner IP rate limits, defaults to `600` |
 
@@ -293,6 +300,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | Variable | Required | Description |
 |---|---:|---|
 | `VITE_API_URL` | No | Base URL for the FastAPI backend, including `/api/v1`. Defaults to `http://localhost:8000/api/v1` |
+| `VITE_GOOGLE_CLIENT_ID` | No | Public Google OAuth Web client ID (same as backend `GOOGLE_CLIENT_ID`). Unset hides the Google sign-in button |
 | `VITE_DEMO_MODE_ENABLED` | No | Enables the browser-only demo login/fallback on the web app (default `true`). Set `false` to disable |
 | `VITE_DEMO_OTP_CODE` | No | Optional OTP that unlocks a demo session when the backend rejects/unreachable. Unset by default (demo-OTP fallback disabled) |
 | `VITE_DEMO_GUARDIANS_JSON` | No | JSON array overriding the sample guardians shown in demo mode |
@@ -308,6 +316,7 @@ The backend is mounted under `/api/v1`.
 
 - `POST /auth/request-otp`
 - `POST /auth/verify-otp`
+- `POST /auth/google` (web Google Sign-In: verifies the Google ID token credential and returns the same SafeRoute JWT session)
 
 ### Guardians and Location
 
@@ -376,7 +385,15 @@ The backend is mounted under `/api/v1`.
 - OTP is currently development-oriented.
 - `DEFAULT_OTP_CODE` is optional and must be configured explicitly; when unset, random OTPs are generated.
 - Phone numbers are normalized (spaces/dashes removed, optional leading `+` kept) before OTP storage and account lookup, so there is only one account per phone number.
-- A production release should replace this with a real SMS or auth provider.
+- Google Sign-In is available on the web app. The browser obtains a Google ID token through Google Identity Services and sends it to `POST /auth/google`; the backend verifies the token against `GOOGLE_CLIENT_ID` and issues the same SafeRoute JWT. Google accounts are matched by Google subject ID, or linked to an existing account when the Google email is verified. New Google accounts still follow the one-account-per-IP/device signup guard. Phone OTP remains available, and the mobile app is unchanged.
+- Google Sign-In setup:
+  1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project and configure the **OAuth consent screen** (External or Internal, app name, support email, scopes `openid`, `email`, `profile`). While the app is in **Testing**, add the Google accounts you will test with as test users; publish the app when you are ready for any user to sign in.
+  2. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID** and choose **Web application**.
+  3. Under **Authorized JavaScript origins**, add `http://localhost:3000` and every deployed web origin (for example `https://saferoute-ecru-xi.vercel.app`). No redirect URI is required for this popup ID-token flow.
+  4. Copy the **Client ID** (the client secret is not needed and should never be shipped to the browser).
+  5. Set `GOOGLE_CLIENT_ID=<client-id>` on the backend (Render) and `VITE_GOOGLE_CLIENT_ID=<client-id>` on the web host (Vercel), keep the web origin in `CORS_ORIGINS`, then redeploy both services.
+  6. Re-run `pip install -r requirements.txt` locally/on deploy so the new `google-auth` dependency is installed.
+- A production release should replace OTP with a real SMS or auth provider.
 
 ## Deployment Notes
 

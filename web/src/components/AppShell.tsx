@@ -44,7 +44,7 @@ export function AppShell() {
           </nav>
 
           <div className="account-area">
-            <span className="account-name" title={user?.phone}>
+            <span className="account-name" title={user?.phone ?? user?.email ?? undefined}>
               {user?.name}
             </span>
             <button type="button" className="button button-small button-secondary" onClick={signOut}>

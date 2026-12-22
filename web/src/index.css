@@ -777,6 +777,45 @@ textarea {
   margin-top: 4px;
 }
 
+.google-signin-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.google-signin {
+  min-height: 40px;
+  display: flex;
+  justify-content: center;
+  transition: opacity 0.2s ease;
+}
+
+.google-signin-pending {
+  opacity: 0;
+}
+
+.google-signin-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(24, 24, 27, 0.08);
+}
+
 /* ---------- OTP inputs ---------- */
 
 .otp-inputs {

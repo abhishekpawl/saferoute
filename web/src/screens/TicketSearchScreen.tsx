@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { API_BASE_URL, request } from "../api/client";
+import { request } from "../api/client";
 import type {
   AirportSuggestion,
   CabinClass,
@@ -307,7 +307,7 @@ export function TicketSearchScreen() {
         },
       });
       setResults(data.providers);
-      setStatusMessage(data.message);
+      setStatusMessage(null);
     } catch {
       setResults(
         buildLocalFallbackResults(
@@ -321,9 +321,7 @@ export function TicketSearchScreen() {
           cabinClass
         )
       );
-      setStatusMessage(
-        `Showing redirect-only fallback results because the backend search service at ${API_BASE_URL} is currently unavailable.`
-      );
+      setStatusMessage("Live ticket search is unavailable right now. Showing provider links instead.");
     } finally {
       setLoading(false);
     }

@@ -99,10 +99,10 @@ export function GuardiansMap({ center, guardians, showTraveler = true }: Props) 
         travelerRef.current.setLatLng([center.lat, center.lng]);
       } else {
         travelerRef.current = L.circleMarker([center.lat, center.lng], {
-          radius: 8,
+          radius: 7,
           color: "#FFFFFF",
-          weight: 3,
-          fillColor: "#2E8B57",
+          weight: 2,
+          fillColor: "#18181B",
           fillOpacity: 1,
         })
           .addTo(map)

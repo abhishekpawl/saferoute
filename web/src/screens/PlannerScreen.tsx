@@ -117,6 +117,9 @@ export function PlannerScreen() {
   }, [loadChat]);
 
   useEffect(() => {
+    if (!hasConversation && !loading && !plannerStatus && !chatNotice) {
+      return;
+    }
     const timeout = window.setTimeout(() => {
       const node = scrollRef.current;
       if (node) {
@@ -124,7 +127,7 @@ export function PlannerScreen() {
       }
     }, 80);
     return () => window.clearTimeout(timeout);
-  }, [loading, messages, plannerStatus, chatNotice]);
+  }, [chatNotice, hasConversation, loading, messages, plannerStatus]);
 
   function buildPromptFromBrief(brief: string, modeOverride?: PlannerMode) {
     const activeMode = modeOverride ?? mode;

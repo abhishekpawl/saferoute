@@ -4,8 +4,8 @@
   "description": "Travel safety and planning web app: tickets, AI trip planner, nearby guardians, and SOS escalation.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F6F1E8",
-  "theme_color": "#A23E2B",
+  "background_color": "#FAFAFA",
+  "theme_color": "#FFFFFF",
   "icons": [
     {
       "src": "/icon.svg",

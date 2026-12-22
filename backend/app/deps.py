@@ -5,6 +5,7 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ip import get_client_ip
 from app.core.security import decode_access_token
 from app.db.session import get_db_session
 from app.models import User
@@ -18,6 +19,7 @@ async def get_redis(request: Request) -> Redis:
 
 
 async def get_current_user(
+    request: Request,
     token: str = Depends(oauth2_scheme),
     session: AsyncSession = Depends(get_db_session),
 ) -> User:
@@ -37,5 +39,13 @@ async def get_current_user(
     user = result.scalar_one_or_none()
     if user is None:
         raise credentials_error
+
+    # Keep the account's latest IP fresh so the one-account-per-IP signup
+    # guard also sees legacy accounts that never signed in again after the
+    # column was introduced.
+    current_ip = get_client_ip(request)
+    if current_ip != "unknown" and user.ip_address != current_ip:
+        user.ip_address = current_ip
+        await session.commit()
     return user
 

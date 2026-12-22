@@ -37,4 +37,21 @@ async def create_database() -> None:
             await connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_users_ip_address ON users (ip_address)")
             )
+            # Legacy accounts created before users stored an IP can often be
+            # backfilled from the planner history already tied to their account.
+            await connection.execute(
+                text(
+                    """
+                    UPDATE users AS u
+                    SET ip_address = latest.ip_address
+                    FROM (
+                        SELECT DISTINCT ON (user_id) user_id, ip_address
+                        FROM planner_chats
+                        WHERE ip_address IS NOT NULL
+                        ORDER BY user_id, updated_at DESC
+                    ) AS latest
+                    WHERE u.id = latest.user_id AND u.ip_address IS NULL
+                    """
+                )
+            )
 

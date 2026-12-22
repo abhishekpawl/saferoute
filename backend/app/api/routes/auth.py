@@ -164,14 +164,14 @@ async def verify_otp_route(
             await session.refresh(user)
     else:
         phone_changed = user.phone != payload.phone
-        ip_missing = user.ip_address is None and stored_ip is not None
+        ip_changed = stored_ip is not None and user.ip_address != stored_ip
         if phone_changed:
             # Normalize the stored phone so the unique constraint guards future logins.
             user.phone = payload.phone
-        if ip_missing:
-            # Backfill legacy accounts so the per-IP signup rule can see them.
+        if ip_changed:
+            # Backfill/refresh legacy accounts so the per-IP signup rule can see them.
             user.ip_address = stored_ip
-        if phone_changed or ip_missing:
+        if phone_changed or ip_changed:
             try:
                 await session.commit()
                 await session.refresh(user)
@@ -180,7 +180,7 @@ async def verify_otp_route(
                 if phone_changed:
                     result = await session.execute(select(User).where(User.phone == payload.phone))
                     user = result.scalar_one()
-                if user.ip_address is None and stored_ip is not None:
+                if stored_ip is not None and user.ip_address != stored_ip:
                     user.ip_address = stored_ip
                     await session.commit()
                     await session.refresh(user)

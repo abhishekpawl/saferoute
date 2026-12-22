@@ -593,7 +593,6 @@ export function PlannerScreen() {
                     {summary.mode === "SAFE" ? "Safe" : "General"}
                   </span>
                 </span>
-                {summary.preview ? <span className="chat-list-preview">{summary.preview}</span> : null}
                 <span className="chat-list-meta">
                   <span>{formatChatDate(summary.updated_at)}</span>
                   <span>

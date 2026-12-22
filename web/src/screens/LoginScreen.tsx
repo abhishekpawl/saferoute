@@ -1,4 +1,11 @@
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 
 import { ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -6,6 +13,12 @@ import { appConfig } from "../config";
 import type { UserRole } from "../types/api";
 
 type LoginStep = "phone" | "otp";
+
+const OTP_LENGTH = 6;
+
+function emptyOtp() {
+  return Array<string>(OTP_LENGTH).fill("");
+}
 
 function loginErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
@@ -30,10 +43,26 @@ export function LoginScreen() {
   const [step, setStep] = useState<LoginStep>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
-  const [otp, setOtp] = useState("");
+  const [otpDigits, setOtpDigits] = useState<string[]>(emptyOtp);
   const [role, setRole] = useState<UserRole>("TRAVELER");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const otpValue = otpDigits.join("");
+
+  function focusOtp(index: number) {
+    const target = otpRefs.current[Math.max(0, Math.min(OTP_LENGTH - 1, index))];
+    target?.focus();
+    target?.select();
+  }
+
+  useEffect(() => {
+    if (step !== "otp") {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => focusOtp(0));
+    return () => window.cancelAnimationFrame(frame);
+  }, [step]);
 
   async function handleRequestOtp(event?: FormEvent) {
     event?.preventDefault();
@@ -46,8 +75,9 @@ export function LoginScreen() {
       setLoading(true);
       setError(null);
       await requestOtp({ phone: phone.trim(), name: name.trim(), role });
-      setOtp("");
+      setOtpDigits(emptyOtp());
       setStep("otp");
+      window.requestAnimationFrame(() => focusOtp(0));
     } catch (caught) {
       setError(
         loginErrorMessage(
@@ -62,15 +92,17 @@ export function LoginScreen() {
 
   async function handleVerifyOtp(event?: FormEvent) {
     event?.preventDefault();
-    if (!otp.trim()) {
-      setError("Enter the OTP you received to continue.");
+    if (otpValue.length !== OTP_LENGTH) {
+      setError(`Enter the ${OTP_LENGTH}-digit OTP you received to continue.`);
+      const firstEmpty = otpDigits.findIndex((digit) => !digit);
+      focusOtp(firstEmpty === -1 ? OTP_LENGTH - 1 : firstEmpty);
       return;
     }
 
     try {
       setLoading(true);
       setError(null);
-      await verifyOtp({ phone: phone.trim(), otp: otp.trim(), name: name.trim(), role });
+      await verifyOtp({ phone: phone.trim(), otp: otpValue, name: name.trim(), role });
     } catch (caught) {
       setError(
         loginErrorMessage(
@@ -85,8 +117,76 @@ export function LoginScreen() {
 
   function handleChangeNumber() {
     setStep("phone");
-    setOtp("");
+    setOtpDigits(emptyOtp());
     setError(null);
+  }
+
+  function handleOtpChange(index: number, rawValue: string) {
+    if (!rawValue) {
+      setOtpDigits((current) => {
+        if (!current[index]) {
+          return current;
+        }
+        const next = [...current];
+        next[index] = "";
+        return next;
+      });
+      return;
+    }
+
+    const digits = rawValue.replace(/\D/g, "");
+    if (!digits) {
+      return;
+    }
+
+    const chars = digits.slice(0, OTP_LENGTH - index).split("");
+    setOtpDigits((current) => {
+      const next = [...current];
+      chars.forEach((digit, offset) => {
+        next[index + offset] = digit;
+      });
+      return next;
+    });
+    focusOtp(index + chars.length);
+  }
+
+  function handleOtpKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Backspace" && !otpDigits[index] && index > 0) {
+      event.preventDefault();
+      setOtpDigits((current) => {
+        const next = [...current];
+        next[index - 1] = "";
+        return next;
+      });
+      focusOtp(index - 1);
+      return;
+    }
+
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      focusOtp(index - 1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      focusOtp(index + 1);
+    }
+  }
+
+  function handleOtpPaste(index: number, event: ClipboardEvent<HTMLInputElement>) {
+    const pastedDigits = event.clipboardData.getData("text").replace(/\D/g, "");
+    if (!pastedDigits) {
+      return;
+    }
+    event.preventDefault();
+    const start = pastedDigits.length >= OTP_LENGTH ? 0 : index;
+    const chars = pastedDigits.slice(0, OTP_LENGTH - start).split("");
+    setOtpDigits((current) => {
+      const next = [...current];
+      chars.forEach((digit, offset) => {
+        next[start + offset] = digit;
+      });
+      return next;
+    });
+    focusOtp(start + chars.length);
   }
 
   return (
@@ -165,18 +265,31 @@ export function LoginScreen() {
           </form>
         ) : (
           <form className="login-form" onSubmit={handleVerifyOtp}>
-            <label className="field">
+            <div className="field">
               <span className="field-label">OTP</span>
-              <input
-                className="input"
-                value={otp}
-                onChange={(event) => setOtp(event.target.value)}
-                placeholder="Enter OTP"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                autoFocus
-              />
-            </label>
+              <div className="otp-inputs" role="group" aria-label="One-time password">
+                {otpDigits.map((digit, index) => (
+                  <input
+                    key={index}
+                    ref={(node) => {
+                      otpRefs.current[index] = node;
+                    }}
+                    className="otp-input"
+                    value={digit}
+                    onChange={(event) => handleOtpChange(index, event.target.value)}
+                    onKeyDown={(event) => handleOtpKeyDown(index, event)}
+                    onPaste={(event) => handleOtpPaste(index, event)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={OTP_LENGTH}
+                    autoComplete={index === 0 ? "one-time-code" : "off"}
+                    aria-label={`OTP digit ${index + 1} of ${OTP_LENGTH}`}
+                    disabled={loading}
+                  />
+                ))}
+              </div>
+            </div>
 
             {error ? (
               <p className="error-text" role="alert">

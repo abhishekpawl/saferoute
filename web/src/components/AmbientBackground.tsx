@@ -14,6 +14,7 @@ import {
   WebGLRenderer,
   type BufferAttribute,
 } from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 function organicNoise(x: number, y: number, z: number) {
   return (
@@ -23,8 +24,11 @@ function organicNoise(x: number, y: number, z: number) {
   );
 }
 
-function makePebble(radius: number, color: number, opacity: number) {
-  const geometry = new IcosahedronGeometry(radius, 4);
+function makePebble(radius: number, color: number) {
+  // Merge duplicated vertices so normals interpolate smoothly across the form.
+  const rawGeometry = new IcosahedronGeometry(radius, 4);
+  const geometry = mergeVertices(rawGeometry, 1e-4);
+  rawGeometry.dispose();
   const positions = geometry.attributes.position as BufferAttribute;
   const vertex = new Vector3();
 
@@ -40,14 +44,79 @@ function makePebble(radius: number, color: number, opacity: number) {
 
   const material = new MeshStandardMaterial({
     color,
-    roughness: 0.92,
+    roughness: 0.93,
     metalness: 0.02,
-    transparent: opacity < 1,
-    opacity,
   });
 
   return new Mesh(geometry, material);
 }
+
+type Placement = {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+};
+
+type PebbleSpec = {
+  radius: number;
+  color: number;
+  spin: number;
+  bob: number;
+  phase: number;
+  desktop: Placement;
+  mobile: Placement;
+};
+
+type ScenePebble = {
+  mesh: Mesh;
+  spec: PebbleSpec;
+  baseX: number;
+  baseY: number;
+};
+
+const PEBBLE_SPECS: PebbleSpec[] = [
+  {
+    // Large anchor form
+    radius: 2.2,
+    color: 0xdfdfe4,
+    spin: 0.07,
+    bob: 0.07,
+    phase: 0,
+    desktop: { x: 3.5, y: 0.95, z: 0, scale: 1.08 },
+    mobile: { x: 1.3, y: 2.45, z: 0, scale: 0.64 },
+  },
+  {
+    // Medium lower-left form
+    radius: 1.5,
+    color: 0xe6e6ea,
+    spin: -0.09,
+    bob: 0.06,
+    phase: 1.7,
+    desktop: { x: -3.55, y: -2.1, z: -1.1, scale: 1.0 },
+    mobile: { x: -1.12, y: -2.45, z: -1.2, scale: 0.64 },
+  },
+  {
+    // Small upper-left form behind hero/cards
+    radius: 1.0,
+    color: 0xeaeaee,
+    spin: 0.11,
+    bob: 0.05,
+    phase: 3.1,
+    desktop: { x: -1.75, y: 2.0, z: -1.8, scale: 0.82 },
+    mobile: { x: -0.72, y: 0.55, z: -2.2, scale: 0.52 },
+  },
+  {
+    // Tiny lower-center form behind forms/composer
+    radius: 0.8,
+    color: 0xeeeeF1,
+    spin: -0.12,
+    bob: 0.045,
+    phase: 4.6,
+    desktop: { x: 1.55, y: -2.35, z: -1.9, scale: 0.82 },
+    mobile: { x: 0.68, y: -0.95, z: -2.0, scale: 0.44 },
+  },
+];
 
 export function AmbientBackground() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +141,7 @@ export function AmbientBackground() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.1;
     container.appendChild(renderer.domElement);
 
     const scene = new Scene();
@@ -89,9 +158,11 @@ export function AmbientBackground() {
     rimLight.position.set(-2, 5, -6);
     scene.add(ambient, hemisphere, keyLight, fillLight, rimLight);
 
-    const mainPebble = makePebble(2.2, 0xe4e4e7, 1);
-    const smallPebble = makePebble(1.25, 0xf1f1f3, 0.9);
-    scene.add(mainPebble, smallPebble);
+    const pebbles: ScenePebble[] = PEBBLE_SPECS.map((spec) => {
+      const mesh = makePebble(spec.radius, spec.color);
+      scene.add(mesh);
+      return { mesh, spec, baseX: spec.desktop.x, baseY: spec.desktop.y };
+    });
 
     const pointer = new Vector2();
     let frame = 0;
@@ -110,16 +181,24 @@ export function AmbientBackground() {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
 
-      if (camera.aspect < 0.85) {
-        mainPebble.position.set(1.15, 2.05, 0);
-        mainPebble.scale.setScalar(0.88);
-        smallPebble.position.set(-1.35, -2.55, -1.2);
-        smallPebble.scale.setScalar(0.82);
-      } else {
-        mainPebble.position.set(3.15, 0.85, 0);
-        mainPebble.scale.setScalar(1.15);
-        smallPebble.position.set(-3.1, -2.1, -1.4);
-        smallPebble.scale.setScalar(1);
+      const compact = camera.aspect < 0.85;
+      for (const pebble of pebbles) {
+        const target = compact ? pebble.spec.mobile : pebble.spec.desktop;
+        pebble.baseX = target.x;
+        pebble.baseY = target.y;
+        pebble.mesh.position.set(target.x, target.y, target.z);
+        pebble.mesh.scale.setScalar(target.scale);
+      }
+    };
+
+    const applyMotion = (time: number) => {
+      for (const pebble of pebbles) {
+        const { spec, mesh } = pebble;
+        mesh.rotation.y = time * spec.spin + spec.phase;
+        mesh.rotation.x = Math.sin(time * 0.16 + spec.phase) * 0.1;
+        mesh.rotation.z = Math.cos(time * 0.13 + spec.phase) * 0.06;
+        mesh.position.x = pebble.baseX + Math.sin(time * 0.12 + spec.phase * 1.3) * spec.bob * 0.6;
+        mesh.position.y = pebble.baseY + Math.sin(time * 0.2 + spec.phase) * spec.bob;
       }
     };
 
@@ -128,12 +207,7 @@ export function AmbientBackground() {
       previous = now;
       elapsed += delta;
 
-      const time = elapsed / 1000;
-      mainPebble.rotation.y = time * 0.075;
-      mainPebble.rotation.x = Math.sin(time * 0.16) * 0.09;
-      mainPebble.rotation.z = Math.cos(time * 0.13) * 0.05;
-      smallPebble.rotation.y = -time * 0.095;
-      smallPebble.rotation.x = Math.cos(time * 0.12) * 0.1;
+      applyMotion(elapsed / 1000);
 
       camera.position.x += (pointer.x - camera.position.x) * 0.018;
       camera.position.y += (pointer.y - camera.position.y) * 0.018;
@@ -153,6 +227,7 @@ export function AmbientBackground() {
     layout();
 
     if (reduceMotion) {
+      applyMotion(0);
       renderer.render(scene, camera);
     } else {
       window.addEventListener("pointermove", handlePointerMove, { passive: true });
@@ -163,10 +238,10 @@ export function AmbientBackground() {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", handlePointerMove);
       resizeObserver.disconnect();
-      mainPebble.geometry.dispose();
-      mainPebble.material.dispose();
-      smallPebble.geometry.dispose();
-      smallPebble.material.dispose();
+      for (const pebble of pebbles) {
+        pebble.mesh.geometry.dispose();
+        (pebble.mesh.material as MeshStandardMaterial).dispose();
+      }
       renderer.dispose();
       renderer.domElement.remove();
     };

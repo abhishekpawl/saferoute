@@ -6,14 +6,16 @@ import {
   HemisphereLight,
   IcosahedronGeometry,
   Mesh,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   PerspectiveCamera,
+  PMREMGenerator,
   Scene,
   Vector2,
   Vector3,
   WebGLRenderer,
   type BufferAttribute,
 } from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 function organicNoise(x: number, y: number, z: number) {
@@ -42,10 +44,14 @@ function makePebble(radius: number, color: number) {
   positions.needsUpdate = true;
   geometry.computeVertexNormals();
 
-  const material = new MeshStandardMaterial({
+  // Studio-lit porcelain look: soft environment reflections plus a clearcoat highlight.
+  const material = new MeshPhysicalMaterial({
     color,
-    roughness: 0.93,
-    metalness: 0.02,
+    roughness: 0.36,
+    metalness: 0,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.45,
+    envMapIntensity: 0.9,
   });
 
   return new Mesh(geometry, material);
@@ -79,7 +85,7 @@ const PEBBLE_SPECS: PebbleSpec[] = [
   {
     // Large anchor form
     radius: 2.2,
-    color: 0xdfdfe4,
+    color: 0xe8e2dc,
     spin: 0.07,
     bob: 0.07,
     phase: 0,
@@ -89,7 +95,7 @@ const PEBBLE_SPECS: PebbleSpec[] = [
   {
     // Medium lower-left form
     radius: 1.5,
-    color: 0xe6e6ea,
+    color: 0xdfe4ec,
     spin: -0.09,
     bob: 0.06,
     phase: 1.7,
@@ -99,7 +105,7 @@ const PEBBLE_SPECS: PebbleSpec[] = [
   {
     // Small upper-left form behind hero/cards
     radius: 1.0,
-    color: 0xeaeaee,
+    color: 0xece7e1,
     spin: 0.11,
     bob: 0.05,
     phase: 3.1,
@@ -109,7 +115,7 @@ const PEBBLE_SPECS: PebbleSpec[] = [
   {
     // Tiny lower-center form behind forms/composer
     radius: 0.8,
-    color: 0xeeeeF1,
+    color: 0xe3e8ef,
     spin: -0.12,
     bob: 0.045,
     phase: 4.6,
@@ -141,20 +147,27 @@ export function AmbientBackground() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(38, 1, 0.1, 100);
     camera.position.set(0, 0, 9);
 
-    const ambient = new AmbientLight(0xffffff, 0.55);
-    const hemisphere = new HemisphereLight(0xffffff, 0xc7c7cc, 1.15);
-    const keyLight = new DirectionalLight(0xffffff, 2.8);
+    // Soft studio environment (like a Blender world/HDRI) for smooth, seamless reflections.
+    const pmrem = new PMREMGenerator(renderer);
+    const environment = pmrem.fromScene(new RoomEnvironment(), 0.06);
+    scene.environment = environment.texture;
+    scene.environmentIntensity = 0.8;
+    pmrem.dispose();
+
+    const ambient = new AmbientLight(0xffffff, 0.25);
+    const hemisphere = new HemisphereLight(0xffffff, 0xd6d6db, 0.65);
+    const keyLight = new DirectionalLight(0xffffff, 2.3);
     keyLight.position.set(5, 8, 6);
-    const fillLight = new DirectionalLight(0xffffff, 0.55);
+    const fillLight = new DirectionalLight(0xffffff, 0.35);
     fillLight.position.set(-6, -3, 4);
-    const rimLight = new DirectionalLight(0xffffff, 1.25);
+    const rimLight = new DirectionalLight(0xffffff, 1.5);
     rimLight.position.set(-2, 5, -6);
     scene.add(ambient, hemisphere, keyLight, fillLight, rimLight);
 
@@ -240,8 +253,9 @@ export function AmbientBackground() {
       resizeObserver.disconnect();
       for (const pebble of pebbles) {
         pebble.mesh.geometry.dispose();
-        (pebble.mesh.material as MeshStandardMaterial).dispose();
+        (pebble.mesh.material as MeshPhysicalMaterial).dispose();
       }
+      environment.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };

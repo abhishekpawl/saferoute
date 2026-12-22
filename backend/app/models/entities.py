@@ -39,6 +39,7 @@ class User(TimestampMixin, Base):
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True, nullable=False)
     role: Mapped[RoleEnum] = mapped_column(Enum(RoleEnum), nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True, index=True)
 
     guardian_profile: Mapped["GuardianProfile | None"] = relationship(back_populates="user", uselist=False)
     reviews_written: Mapped[list["Review"]] = relationship(back_populates="traveler")

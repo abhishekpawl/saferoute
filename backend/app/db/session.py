@@ -31,4 +31,10 @@ async def create_database() -> None:
             await connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_planner_chats_ip_address ON planner_chats (ip_address)")
             )
+            await connection.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45)")
+            )
+            await connection.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_users_ip_address ON users (ip_address)")
+            )
 

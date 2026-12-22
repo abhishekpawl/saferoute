@@ -16,6 +16,7 @@ import type {
   PlannerChatResponse,
   PlannerChatState,
   PlannerChatSummary,
+  PlannerLimits,
   PlannerMessage,
   PlannerMode,
 } from "../types/api";
@@ -31,6 +32,7 @@ const introMessage =
 
 const DEMO_CHATS_KEY = "saferoute-planner-demo-chats";
 const DEMO_LEGACY_CHAT_KEY = "saferoute-planner-demo-chat";
+const DEMO_LIMITS: PlannerLimits = { max_chats_per_user: 1, max_followups_per_chat: 1 };
 
 type PlannerView = "list" | "chat" | "new";
 
@@ -42,7 +44,7 @@ function limitNotice(chat: PlannerChatState): string {
   const followups = chat.follow_ups_limit;
   return `Follow-up limit reached: each chat includes ${followups} follow-up question${
     followups === 1 ? "" : "s"
-  } right now. Your chat history is saved — start a new chat for another trip.`;
+  } right now. Your chat history is saved.`;
 }
 
 function isValidChat(value: unknown): value is PlannerChatState {
@@ -167,6 +169,10 @@ export function PlannerScreen() {
   const [view, setView] = useState<PlannerView>("list");
   const [summaries, setSummaries] = useState<PlannerChatSummary[]>([]);
   const [demoChats, setDemoChats] = useState<PlannerChatState[]>([]);
+  const [limits, setLimits] = useState<PlannerLimits>({
+    max_chats_per_user: 1,
+    max_followups_per_chat: 1,
+  });
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -184,6 +190,8 @@ export function PlannerScreen() {
     () => messages.some((message) => message.role === "user"),
     [messages]
   );
+
+  const chatLimitReached = summaries.length >= limits.max_chats_per_user;
 
   const applyChatState = useCallback((state: PlannerChatState) => {
     setChat(state);
@@ -206,13 +214,20 @@ export function PlannerScreen() {
         const chats = loadDemoChats();
         setDemoChats(chats);
         setSummaries(chats.map(summarizeChat));
+        setLimits(DEMO_LIMITS);
         setListLoading(false);
         return;
       }
 
       try {
-        const data = await request<PlannerChatSummary[]>("/planner/chats", { auth: true });
+        const [data, limitData] = await Promise.all([
+          request<PlannerChatSummary[]>("/planner/chats", { auth: true }),
+          request<PlannerLimits>("/planner/limits", { auth: true }).catch(() => null),
+        ]);
         setSummaries(sortSummaries(Array.isArray(data) ? data : []));
+        if (limitData) {
+          setLimits(limitData);
+        }
       } catch {
         setListError("Could not load your saved chats. Please check your connection and try again.");
       } finally {
@@ -274,6 +289,9 @@ export function PlannerScreen() {
   }
 
   function startNewChat() {
+    if (chatLimitReached) {
+      return;
+    }
     setChat(null);
     setMode("SAFE");
     setTripBrief("");
@@ -472,10 +490,26 @@ export function PlannerScreen() {
               Pick a saved chat to continue, or start a new trip plan.
             </p>
           </div>
-          <button type="button" className="button button-primary" onClick={startNewChat}>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={startNewChat}
+            disabled={chatLimitReached}
+            title={
+              chatLimitReached
+                ? "You have reached the chat limit. Open your saved chat to continue."
+                : undefined
+            }
+          >
             New chat
           </button>
         </section>
+
+        {chatLimitReached ? (
+          <p className="helper-text">
+            Chat limit reached for now. Open your saved chat to continue.
+          </p>
+        ) : null}
 
         {listError ? (
           <p className="error-text" role="alert">

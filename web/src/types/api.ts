@@ -142,6 +142,11 @@ export type PlannerChatRequest = {
   chat_id?: string | null;
 };
 
+export type PlannerLimits = {
+  max_chats_per_user: number;
+  max_followups_per_chat: number;
+};
+
 export type PlannerChatResponse = {
   mode: PlannerMode;
   reply: string;

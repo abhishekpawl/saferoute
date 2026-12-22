@@ -19,6 +19,7 @@ from app.schemas.planner import (
     PlannerChatResponse,
     PlannerChatStateOut,
     PlannerChatSummaryOut,
+    PlannerLimitsOut,
 )
 from app.services.planner_service import generate_planner_reply
 from app.services.rate_limit_service import enforce_ip_rate_limit
@@ -121,6 +122,17 @@ async def get_planner_chat(
     if chat is None:
         return None
     return _to_state(chat)
+
+
+@router.get("/limits", response_model=PlannerLimitsOut)
+async def get_planner_limits(
+    _current_user: User = Depends(get_current_user),
+) -> PlannerLimitsOut:
+    settings = get_settings()
+    return PlannerLimitsOut(
+        max_chats_per_user=settings.planner_max_chats_per_user,
+        max_followups_per_chat=settings.planner_max_followups_per_chat,
+    )
 
 
 @router.get("/chats", response_model=list[PlannerChatSummaryOut])

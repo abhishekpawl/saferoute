@@ -53,6 +53,11 @@ class PlannerChatSummaryOut(BaseModel):
     updated_at: datetime
 
 
+class PlannerLimitsOut(BaseModel):
+    max_chats_per_user: int
+    max_followups_per_chat: int
+
+
 class PlannerChatResponse(BaseModel):
     mode: str
     reply: str

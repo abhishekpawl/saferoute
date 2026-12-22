@@ -58,7 +58,7 @@ The current MVP includes:
 ### AI
 
 - OpenAI API
-- `gpt-5-mini` by default for planner responses
+- `gpt-6.1-terra` by default for planner responses
 
 ### Infra
 
@@ -163,7 +163,7 @@ DEFAULT_OTP_CODE=123456
 OTP_EXPIRY_SECONDS=300
 GUARDIAN_DISCOVERY_RADIUS_KM=10
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-5-mini
+OPENAI_MODEL=gpt-6.1-terra
 PLANNER_MAX_CHATS_PER_USER=1
 PLANNER_MAX_CHATS_PER_IP=3
 PLANNER_MAX_FOLLOWUPS_PER_CHAT=1
@@ -264,7 +264,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `OTP_EXPIRY_SECONDS` | No | OTP lifetime |
 | `GUARDIAN_DISCOVERY_RADIUS_KM` | No | Nearby guardian search radius |
 | `OPENAI_API_KEY` | No | Enables planner chat |
-| `OPENAI_MODEL` | No | Planner model, defaults to `gpt-5-mini` |
+| `OPENAI_MODEL` | No | Planner model, defaults to `gpt-6.1-terra` |
 | `PLANNER_MAX_CHATS_PER_USER` | No | Maximum planner chats per user, defaults to `1` |
 | `PLANNER_MAX_CHATS_PER_IP` | No | Maximum persisted planner chats created from one IP address, defaults to `3` |
 | `PLANNER_MAX_FOLLOWUPS_PER_CHAT` | No | Maximum follow-up questions after the initial brief per chat, defaults to `1` |

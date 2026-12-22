@@ -9,6 +9,7 @@ from app.models.entities import (
     SOSEvent,
     SOSStatus,
     User,
+    UserDevice,
 )
 
 __all__ = [
@@ -22,5 +23,6 @@ __all__ = [
     "SOSEvent",
     "SOSStatus",
     "User",
+    "UserDevice",
 ]
 

@@ -168,6 +168,7 @@ PLANNER_MAX_CHATS_PER_USER=1
 PLANNER_MAX_CHATS_PER_IP=3
 PLANNER_MAX_FOLLOWUPS_PER_CHAT=1
 SIGNUP_ONE_USER_PER_IP=true
+SIGNUP_ONE_USER_PER_DEVICE=true
 RATE_LIMIT_ENABLED=true
 # Set to false only when the API is exposed directly without a trusted reverse proxy
 TRUST_PROXY_HEADERS=true
@@ -270,6 +271,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `PLANNER_MAX_CHATS_PER_IP` | No | Maximum persisted planner chats created from one IP address, defaults to `3` |
 | `PLANNER_MAX_FOLLOWUPS_PER_CHAT` | No | Maximum follow-up questions after the initial brief per chat, defaults to `1` |
 | `SIGNUP_ONE_USER_PER_IP` | No | Allow only one new account per IP address during early access, defaults to `true` |
+| `SIGNUP_ONE_USER_PER_DEVICE` | No | Allow only one new account per browser/device ID during early access, defaults to `true` |
 | `RATE_LIMIT_ENABLED` | No | Enables Redis-backed IP rate limiting, defaults to `true` |
 | `TRUST_PROXY_HEADERS` | No | Trust `X-Forwarded-For`/`X-Real-IP` from the hosting proxy, defaults to `true` |
 | `RATE_LIMIT_REQUESTS_PER_IP` | No | Broad per-IP request limit across `/api/v1`, defaults to `120` |
@@ -362,7 +364,7 @@ The backend is mounted under `/api/v1`.
 
 - Redis-backed fixed-window rate limits protect every `/api/v1` route at the IP level (`RATE_LIMIT_REQUESTS_PER_IP` per `RATE_LIMIT_WINDOW_SECONDS`, excluding `/health`).
 - Stricter per-IP limits apply to OTP requests, OTP verification, and planner chat POST requests. Exceeded limits return HTTP `429` with `Retry-After` and `X-RateLimit-*` headers plus a clear error message.
-- Early-access signup guard: when `SIGNUP_ONE_USER_PER_IP=true`, new accounts are limited to one per IP address/network (existing accounts can still sign in normally). Set it to `false` to allow multiple new users per IP. The user's IP is stored on creation, backfilled from planner history at startup, and refreshed on sign-in and every authenticated request so legacy accounts are covered.
+- Early-access signup guard: new accounts are limited to one per device and one per IP address/network (existing accounts can still sign in normally). Disable either check with `SIGNUP_ONE_USER_PER_DEVICE=false` or `SIGNUP_ONE_USER_PER_IP=false`. The web app generates a persistent browser ID, sends it as the optional `X-Device-Id` header on API requests, and the backend links it to the signed-in account. The account's IP is stored on creation, backfilled from planner history at startup, and refreshed on sign-in and every authenticated request so legacy accounts are covered. Clearing browser storage/incognito or using another browser resets the device ID, so the IP check remains as the fallback.
 - The client IP is read from `X-Forwarded-For`/`X-Real-IP` when `TRUST_PROXY_HEADERS=true` (default, suitable for Render/Vercel) and otherwise from the direct socket address.
 - Redis keys themselves include the IP (`rate-limit:<scope>:ip:<ip>`); planner chats and messages persist the IP in PostgreSQL for auditing and the per-IP chat cap.
 - If Redis is unavailable, rate-limit checks fail open so the API stays usable, and a warning is logged.

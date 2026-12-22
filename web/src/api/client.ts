@@ -5,6 +5,42 @@ export const API_BASE_URL = (configuredBaseUrl || "http://localhost:8000/api/v1"
 let accessToken: string | null = null;
 let unauthorizedHandler: (() => void | Promise<void>) | null = null;
 
+const DEVICE_ID_KEY = "saferoute-device-id";
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
+let memoryDeviceId: string | null = null;
+
+function generateDeviceId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const random = Math.random().toString(36).slice(2, 14);
+  return `web-${Date.now().toString(36)}-${random}`;
+}
+
+/**
+ * Returns a stable per-browser identifier persisted across sign-outs so new
+ * accounts can be tied to the same device even if the network/IP changes.
+ */
+export function getDeviceId(): string {
+  if (memoryDeviceId) {
+    return memoryDeviceId;
+  }
+  try {
+    const stored = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (stored && DEVICE_ID_PATTERN.test(stored)) {
+      memoryDeviceId = stored;
+      return stored;
+    }
+    const generated = generateDeviceId();
+    window.localStorage.setItem(DEVICE_ID_KEY, generated);
+    memoryDeviceId = generated;
+    return generated;
+  } catch {
+    memoryDeviceId = generateDeviceId();
+    return memoryDeviceId;
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number | null;
   readonly code: "http" | "network" | "timeout";
@@ -54,6 +90,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method,
       signal: controller.signal,
       headers: {
+        "X-Device-Id": getDeviceId(),
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
@@ -110,6 +147,7 @@ export async function streamRequest<T = unknown>(
       signal: controller.signal,
       headers: {
         Accept: "text/event-stream",
+        "X-Device-Id": getDeviceId(),
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },

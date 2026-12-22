@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     planner_max_chats_per_ip: int = Field(default=3, ge=1, alias="PLANNER_MAX_CHATS_PER_IP")
     planner_max_followups_per_chat: int = Field(default=1, ge=0, alias="PLANNER_MAX_FOLLOWUPS_PER_CHAT")
     signup_one_user_per_ip: bool = Field(default=True, alias="SIGNUP_ONE_USER_PER_IP")
+    signup_one_user_per_device: bool = Field(default=True, alias="SIGNUP_ONE_USER_PER_DEVICE")
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
     trust_proxy_headers: bool = Field(default=True, alias="TRUST_PROXY_HEADERS")
     rate_limit_requests_per_ip: int = Field(default=120, ge=1, alias="RATE_LIMIT_REQUESTS_PER_IP")

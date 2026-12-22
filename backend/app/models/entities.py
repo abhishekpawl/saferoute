@@ -46,6 +46,16 @@ class User(TimestampMixin, Base):
     sos_events: Mapped[list["SOSEvent"]] = relationship(back_populates="traveler")
 
 
+class UserDevice(Base):
+    __tablename__ = "user_devices"
+
+    device_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
 class GuardianProfile(TimestampMixin, Base):
     __tablename__ = "guardians"
 

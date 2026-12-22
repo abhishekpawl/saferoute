@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.device import get_device_id
 from app.core.ip import get_client_ip
 from app.core.security import create_access_token
 from app.db.session import get_db_session
@@ -14,6 +15,7 @@ from app.deps import get_redis
 from app.models import GuardianProfile, PlannerChat, RoleEnum, User
 from app.schemas.auth import AuthSessionOut, OTPRequestIn, OTPRequestOut, OTPVerifyIn
 from app.schemas.user import UserRead
+from app.services.device_service import device_has_existing_user, link_user_device
 from app.services.otp_service import create_otp, verify_otp
 from app.services.rate_limit_service import enforce_ip_rate_limit
 
@@ -21,11 +23,11 @@ from app.services.rate_limit_service import enforce_ip_rate_limit
 router = APIRouter()
 
 
-def _one_user_per_ip_message() -> str:
+def _signup_guard_message() -> str:
     return (
-        "One account per connection for now! SafeRoute is still in its very early days, "
-        "so we're limiting new sign-ups to one user per IP address. "
-        "Please sign in with the existing account from this network, or try again later "
+        "One account per device for now! SafeRoute is still in its very early days, "
+        "so we're limiting new sign-ups to one account per device or network. "
+        "Please sign in with the existing account, or try again later "
         "when we open the doors wider."
     )
 
@@ -49,25 +51,45 @@ async def _ip_has_existing_user(session: AsyncSession, stored_ip: str) -> bool:
     return chat_count_result.scalar_one() > 0
 
 
-async def _enforce_one_user_per_ip(
+async def _signup_guard_blocks(
+    session: AsyncSession,
+    *,
+    stored_ip: str | None,
+    device_id: str | None,
+) -> bool:
+    settings = get_settings()
+    if (
+        settings.signup_one_user_per_ip
+        and stored_ip is not None
+        and await _ip_has_existing_user(session, stored_ip)
+    ):
+        return True
+    if (
+        settings.signup_one_user_per_device
+        and device_id is not None
+        and await device_has_existing_user(session, device_id)
+    ):
+        return True
+    return False
+
+
+async def _enforce_signup_guard(
     request: Request,
     session: AsyncSession,
     normalized_phone: str,
-) -> None:
-    settings = get_settings()
-    if not settings.signup_one_user_per_ip:
-        return
-    stored_ip = _client_ip_or_none(request)
-    if stored_ip is None:
-        return
+) -> User | None:
     existing_user = await _find_user_by_phone(session, normalized_phone)
     if existing_user is not None:
-        return
-    if await _ip_has_existing_user(session, stored_ip):
+        return existing_user
+
+    stored_ip = _client_ip_or_none(request)
+    device_id = get_device_id(request)
+    if await _signup_guard_blocks(session, stored_ip=stored_ip, device_id=device_id):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=_one_user_per_ip_message(),
+            detail=_signup_guard_message(),
         )
+    return None
 
 
 async def _find_user_by_phone(session: AsyncSession, normalized_phone: str) -> User | None:
@@ -99,7 +121,16 @@ async def request_otp(
         window_seconds=settings.rate_limit_auth_window_seconds,
         detail_prefix="Too many OTP requests from this address.",
     )
-    await _enforce_one_user_per_ip(request, session, payload.phone)
+    existing_user = await _enforce_signup_guard(request, session, payload.phone)
+    if existing_user is not None:
+        stored_ip = _client_ip_or_none(request)
+        device_id = get_device_id(request)
+        ip_changed = stored_ip is not None and existing_user.ip_address != stored_ip
+        if ip_changed:
+            existing_user.ip_address = stored_ip
+        linked = await link_user_device(session, device_id=device_id, user_id=existing_user.id)
+        if ip_changed or linked:
+            await session.commit()
     code = await create_otp(redis, payload.phone)
     return OTPRequestOut(
         message="OTP generated successfully",
@@ -129,15 +160,15 @@ async def verify_otp_route(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP")
 
     stored_ip = _client_ip_or_none(request)
+    device_id = get_device_id(request)
     user = await _find_user_by_phone(session, payload.phone)
 
     if user is None:
-        if settings.signup_one_user_per_ip and stored_ip is not None:
-            if await _ip_has_existing_user(session, stored_ip):
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=_one_user_per_ip_message(),
-                )
+        if await _signup_guard_blocks(session, stored_ip=stored_ip, device_id=device_id):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=_signup_guard_message(),
+            )
         user = User(
             phone=payload.phone,
             name=payload.name or "New user",
@@ -157,9 +188,14 @@ async def verify_otp_route(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Could not create account for this phone number.",
                 ) from None
+            linked = await link_user_device(session, device_id=device_id, user_id=user.id)
+            if linked:
+                await session.commit()
+                await session.refresh(user)
         else:
             if payload.role == RoleEnum.GUARDIAN:
                 session.add(GuardianProfile(user_id=user.id, is_active=True))
+            await link_user_device(session, device_id=device_id, user_id=user.id)
             await session.commit()
             await session.refresh(user)
     else:
@@ -171,7 +207,8 @@ async def verify_otp_route(
         if ip_changed:
             # Backfill/refresh legacy accounts so the per-IP signup rule can see them.
             user.ip_address = stored_ip
-        if phone_changed or ip_changed:
+        linked = await link_user_device(session, device_id=device_id, user_id=user.id)
+        if phone_changed or ip_changed or linked:
             try:
                 await session.commit()
                 await session.refresh(user)
@@ -182,8 +219,9 @@ async def verify_otp_route(
                     user = result.scalar_one()
                 if stored_ip is not None and user.ip_address != stored_ip:
                     user.ip_address = stored_ip
-                    await session.commit()
-                    await session.refresh(user)
+                await link_user_device(session, device_id=device_id, user_id=user.id)
+                await session.commit()
+                await session.refresh(user)
 
     token = create_access_token(
         user.id,

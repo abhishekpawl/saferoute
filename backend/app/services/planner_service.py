@@ -1,12 +1,16 @@
 import logging
 from datetime import UTC, datetime
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, NotFoundError
 
 from app.core.config import get_settings
 from app.schemas.planner import PlannerChatRequest, PlannerChatResponse
 
 logger = logging.getLogger(__name__)
+
+# Used when the configured model has been retired by OpenAI (404 model_not_found).
+# Keep this in sync with the default OPENAI_MODEL in app/core/config.py.
+DEFAULT_PLANNER_MODEL = "gpt-6.1-terra"
 
 
 def _safe_mode_instructions(destination_context: str | None) -> str:
@@ -142,17 +146,42 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
     instructions = _instructions_for_mode(payload.mode, payload.destination_context)
     user_prompt = _conversation_as_text(payload)
 
-    try:
-        response = await client.responses.create(
-            model=settings.openai_model,
-            instructions=instructions,
-            input=user_prompt,
-            reasoning={"effort": "low"},
-            text={"verbosity": "high"},
-            max_output_tokens=1800,
-        )
-    except Exception as exc:
-        logger.exception("Planner OpenAI call failed")
+    candidate_models = [settings.openai_model]
+    if settings.openai_model != DEFAULT_PLANNER_MODEL:
+        candidate_models.append(DEFAULT_PLANNER_MODEL)
+
+    response = None
+    used_model = settings.openai_model
+    error: Exception | None = None
+    for index, model in enumerate(candidate_models):
+        try:
+            response = await client.responses.create(
+                model=model,
+                instructions=instructions,
+                input=user_prompt,
+                reasoning={"effort": "low"},
+                text={"verbosity": "high"},
+                max_output_tokens=1800,
+            )
+            used_model = model
+            break
+        except NotFoundError as exc:
+            error = exc
+            if index + 1 < len(candidate_models):
+                logger.warning(
+                    "Planner model %s is unavailable (%s); retrying with %s",
+                    model,
+                    exc,
+                    candidate_models[index + 1],
+                )
+                continue
+            logger.exception("Planner OpenAI call failed")
+        except Exception as exc:
+            error = exc
+            logger.exception("Planner OpenAI call failed")
+            break
+
+    if response is None:
         return PlannerChatResponse(
             mode=payload.mode,
             reply=_fallback_reply(payload.mode, payload.destination_context, latest_user_message),
@@ -161,7 +190,7 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
             fallback_used=True,
             # Kept in the API response for debugging (the web UI only logs it to the
             # console, it is never shown to users).
-            diagnostic=f"{type(exc).__name__}: {exc}"[:400],
+            diagnostic=f"{type(error).__name__}: {error}"[:400] if error else "OpenAI call failed",
         )
 
     output_text = _extract_response_text(response)
@@ -169,7 +198,7 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
         logger.warning(
             "Planner response contained no extractable text",
             extra={
-                "model": settings.openai_model,
+                "model": used_model,
                 "destination": payload.destination_context,
                 "mode": payload.mode,
                 "response_id": getattr(response, "id", None),
@@ -188,7 +217,7 @@ async def generate_planner_reply(payload: PlannerChatRequest) -> PlannerChatResp
     return PlannerChatResponse(
         mode=payload.mode,
         reply=output_text,
-        model=settings.openai_model,
+        model=used_model,
         created_at=datetime.now(UTC),
         fallback_used=False,
         diagnostic=None,

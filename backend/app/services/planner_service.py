@@ -59,8 +59,15 @@ def _general_mode_instructions(destination_context: str | None) -> str:
 
 def _instructions_for_mode(mode: str, destination_context: str | None) -> str:
     if mode == "SAFE":
-        return _safe_mode_instructions(destination_context)
-    return _general_mode_instructions(destination_context)
+        base = _safe_mode_instructions(destination_context)
+    else:
+        base = _general_mode_instructions(destination_context)
+    return (
+        f"{base} "
+        "Format the answer as GitHub-flavored markdown: start every bullet line with '- ' "
+        "(never use the '•' character), use '##' for section headings, and keep one blank "
+        "line before headings, lists, and tables."
+    )
 
 
 def _conversation_as_text(payload: PlannerChatRequest) -> str:

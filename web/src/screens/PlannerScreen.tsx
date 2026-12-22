@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -16,6 +18,12 @@ import type {
   PlannerMessage,
   PlannerMode,
 } from "../types/api";
+
+const MarkdownMessage = lazy(() =>
+  import("../components/MarkdownMessage").then((module) => ({
+    default: module.MarkdownMessage,
+  }))
+);
 
 const introMessage =
   "Ask me to help plan any trip. Switch between Safe mode for risk-aware advice and General mode for broader itinerary help.";
@@ -390,11 +398,16 @@ export function PlannerScreen() {
                       ? "Safe Planner"
                       : "General Planner"}
                 </p>
-                <p className="bubble-text">{message.content}</p>
+                {message.role === "user" ? (
+                  <p className="bubble-text">{message.content}</p>
+                ) : (
+                  <Suspense fallback={<p className="bubble-text">{message.content}</p>}>
+                    <MarkdownMessage content={message.content} />
+                  </Suspense>
+                )}
               </div>
             ))
           : null}
-
         {loading ? (
           <div className="bubble assistant-bubble">
             <p className="bubble-label assistant-label">Planner</p>

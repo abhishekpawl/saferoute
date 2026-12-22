@@ -155,11 +155,6 @@ export function TicketSearchScreen() {
       <section className="hero hero-teal">
         <p className="hero-eyebrow">Compare tickets</p>
         <h1 className="hero-title">Search air, train, and bus routes in one place.</h1>
-        <p className="hero-subtitle">
-          This version compares provider availability and redirects you to MakeMyTrip, Goibibo, or
-          Yatra. Live provider fares can plug into the same cards later through official APIs or MCP
-          connectors.
-        </p>
       </section>
 
       <form className="card form-card" onSubmit={searchTickets}>

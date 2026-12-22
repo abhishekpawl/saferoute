@@ -15,6 +15,7 @@ import { useAuth } from "../context/AuthContext";
 import type {
   PlannerChatResponse,
   PlannerChatState,
+  PlannerChatSummary,
   PlannerMessage,
   PlannerMode,
 } from "../types/api";
@@ -28,7 +29,10 @@ const MarkdownMessage = lazy(() =>
 const introMessage =
   "Ask me to help plan any trip. Switch between Safe mode for risk-aware advice and General mode for broader itinerary help.";
 
-const DEMO_CHAT_KEY = "saferoute-planner-demo-chat";
+const DEMO_CHATS_KEY = "saferoute-planner-demo-chats";
+const DEMO_LEGACY_CHAT_KEY = "saferoute-planner-demo-chat";
+
+type PlannerView = "list" | "chat" | "new";
 
 function freshMessages(): PlannerMessage[] {
   return [{ role: "assistant", content: introMessage }];
@@ -36,9 +40,114 @@ function freshMessages(): PlannerMessage[] {
 
 function limitNotice(chat: PlannerChatState): string {
   const followups = chat.follow_ups_limit;
-  return `MVP limit reached: SafeRoute planner usage is extremely limited during MVP — each account can have 1 chat with ${followups} follow-up question${
+  return `Follow-up limit reached: each chat includes ${followups} follow-up question${
     followups === 1 ? "" : "s"
-  } right now. Your chat history is saved.`;
+  } right now. Your chat history is saved — start a new chat for another trip.`;
+}
+
+function isValidChat(value: unknown): value is PlannerChatState {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const chat = value as PlannerChatState;
+  return (
+    typeof chat.chat_id === "string" &&
+    Array.isArray(chat.messages) &&
+    chat.messages.some((message) => message.role === "user")
+  );
+}
+
+function stripMarkdown(text: string) {
+  return text
+    .replace(/[#*_`>]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function summarizeChat(chat: PlannerChatState): PlannerChatSummary {
+  const firstUser = chat.messages.find((message) => message.role === "user")?.content ?? "";
+  const titleSource = (chat.destination_context || stripMarkdown(firstUser) || "New trip plan").trim();
+  const lastMessage = chat.messages[chat.messages.length - 1]?.content ?? "";
+  const previewSource = stripMarkdown(lastMessage);
+  return {
+    chat_id: chat.chat_id,
+    mode: chat.mode,
+    destination_context: chat.destination_context,
+    title: titleSource.length > 60 ? `${titleSource.slice(0, 57).trimEnd()}...` : titleSource,
+    preview:
+      previewSource.length > 120 ? `${previewSource.slice(0, 117).trimEnd()}...` : previewSource,
+    message_count: chat.messages.length,
+    created_at: chat.created_at,
+    updated_at: chat.updated_at,
+  };
+}
+
+function sortSummaries(list: PlannerChatSummary[]) {
+  return [...list].sort(
+    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+  );
+}
+
+function upsertDemoChat(list: PlannerChatState[], chat: PlannerChatState) {
+  const exists = list.some((item) => item.chat_id === chat.chat_id);
+  const next = exists
+    ? list.map((item) => (item.chat_id === chat.chat_id ? chat : item))
+    : [chat, ...list];
+  return [...next].sort(
+    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+  );
+}
+
+function upsertSummary(list: PlannerChatSummary[], chat: PlannerChatState) {
+  const summary = summarizeChat(chat);
+  const exists = list.some((item) => item.chat_id === summary.chat_id);
+  const next = exists
+    ? list.map((item) => (item.chat_id === summary.chat_id ? summary : item))
+    : [summary, ...list];
+  return sortSummaries(next);
+}
+
+function loadDemoChats(): PlannerChatState[] {
+  const byNewest = (chats: PlannerChatState[]) =>
+    [...chats].sort(
+      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    );
+
+  try {
+    const raw = window.localStorage.getItem(DEMO_CHATS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return byNewest(parsed.filter(isValidChat));
+      }
+    }
+    const legacy = window.localStorage.getItem(DEMO_LEGACY_CHAT_KEY);
+    if (legacy) {
+      const parsed = JSON.parse(legacy) as unknown;
+      if (isValidChat(parsed)) {
+        const chats = [parsed];
+        window.localStorage.setItem(DEMO_CHATS_KEY, JSON.stringify(chats));
+        window.localStorage.removeItem(DEMO_LEGACY_CHAT_KEY);
+        return chats;
+      }
+    }
+  } catch {
+    window.localStorage.removeItem(DEMO_CHATS_KEY);
+    window.localStorage.removeItem(DEMO_LEGACY_CHAT_KEY);
+  }
+  return [];
+}
+
+function formatChatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (date.getFullYear() !== new Date().getFullYear()) {
+    options.year = "numeric";
+  }
+  return date.toLocaleDateString(undefined, options);
 }
 
 function localPlannerFallback(mode: PlannerMode, destinationContext: string, prompt: string): string {
@@ -55,15 +164,19 @@ function localPlannerFallback(mode: PlannerMode, destinationContext: string, pro
 export function PlannerScreen() {
   const { isDemoSession } = useAuth();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState<PlannerView>("list");
+  const [summaries, setSummaries] = useState<PlannerChatSummary[]>([]);
+  const [demoChats, setDemoChats] = useState<PlannerChatState[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [mode, setMode] = useState<PlannerMode>("SAFE");
   const [tripBrief, setTripBrief] = useState("");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<PlannerMessage[]>(freshMessages);
   const [chat, setChat] = useState<PlannerChatState | null>(null);
   const [loading, setLoading] = useState(false);
-  const [historyLoading, setHistoryLoading] = useState(true);
   const [plannerStatus, setPlannerStatus] = useState<string | null>(null);
-  const [setupExpanded, setSetupExpanded] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
 
@@ -77,55 +190,44 @@ export function PlannerScreen() {
     setMode(state.mode);
     setTripBrief(state.destination_context ?? "");
     setMessages(state.messages.map((message) => ({ role: message.role, content: message.content })));
-    setSetupExpanded(false);
     setChatNotice(state.can_follow_up ? null : limitNotice(state));
+    setError(null);
+    setPlannerStatus(null);
+    setView("chat");
   }, []);
 
-  const loadChat = useCallback(async () => {
-    setHistoryLoading(true);
-    if (isDemoSession) {
+  const loadChatList = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) {
+        setListLoading(true);
+      }
+      setListError(null);
+      if (isDemoSession) {
+        const chats = loadDemoChats();
+        setDemoChats(chats);
+        setSummaries(chats.map(summarizeChat));
+        setListLoading(false);
+        return;
+      }
+
       try {
-        const raw = window.localStorage.getItem(DEMO_CHAT_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as PlannerChatState;
-          if (
-            parsed &&
-            Array.isArray(parsed.messages) &&
-            parsed.messages.some((message) => message.role === "user")
-          ) {
-            applyChatState(parsed);
-          }
-        }
+        const data = await request<PlannerChatSummary[]>("/planner/chats", { auth: true });
+        setSummaries(sortSummaries(Array.isArray(data) ? data : []));
       } catch {
-        window.localStorage.removeItem(DEMO_CHAT_KEY);
+        setListError("Could not load your saved chats. Please check your connection and try again.");
+      } finally {
+        setListLoading(false);
       }
-      setHistoryLoading(false);
-      return;
-    }
-
-    try {
-      const data = await request<PlannerChatState | null>("/planner/chat", { auth: true });
-      if (data) {
-        applyChatState(data);
-      } else {
-        setChat(null);
-        setMessages(freshMessages());
-        setSetupExpanded(true);
-        setChatNotice(null);
-      }
-    } catch {
-      // Keep the planner usable with local fallback if saved history cannot be loaded.
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, [applyChatState, isDemoSession]);
+    },
+    [isDemoSession]
+  );
 
   useEffect(() => {
-    void loadChat();
-  }, [loadChat]);
+    void loadChatList();
+  }, [loadChatList]);
 
   useEffect(() => {
-    if (!hasConversation && !loading && !plannerStatus && !chatNotice) {
+    if (view === "list" || (!hasConversation && !loading && !plannerStatus && !chatNotice)) {
       return;
     }
     const timeout = window.setTimeout(() => {
@@ -135,7 +237,62 @@ export function PlannerScreen() {
       }
     }, 80);
     return () => window.clearTimeout(timeout);
-  }, [chatNotice, hasConversation, loading, messages, plannerStatus]);
+  }, [chatNotice, hasConversation, loading, messages, plannerStatus, view]);
+
+  async function openChat(summary: PlannerChatSummary) {
+    if (openingId || loading) {
+      return;
+    }
+    setOpeningId(summary.chat_id);
+    setListError(null);
+    setError(null);
+    setChatNotice(null);
+    setPlannerStatus(null);
+
+    if (isDemoSession) {
+      const found = demoChats.find((item) => item.chat_id === summary.chat_id);
+      if (found) {
+        applyChatState(found);
+      } else {
+        setListError("That chat could not be opened.");
+      }
+      setOpeningId(null);
+      return;
+    }
+
+    try {
+      const data = await request<PlannerChatState>(
+        `/planner/chats/${encodeURIComponent(summary.chat_id)}`,
+        { auth: true }
+      );
+      applyChatState(data);
+    } catch {
+      setListError("Could not open that chat. Please try again.");
+    } finally {
+      setOpeningId(null);
+    }
+  }
+
+  function startNewChat() {
+    setChat(null);
+    setMode("SAFE");
+    setTripBrief("");
+    setDraft("");
+    setMessages(freshMessages());
+    setError(null);
+    setChatNotice(null);
+    setPlannerStatus(null);
+    setView("new");
+  }
+
+  function showChatList() {
+    setView("list");
+    setOpeningId(null);
+    setError(null);
+    setChatNotice(null);
+    setPlannerStatus(null);
+    void loadChatList(false);
+  }
 
   function buildPromptFromBrief(brief: string, modeOverride?: PlannerMode) {
     const activeMode = modeOverride ?? mode;
@@ -146,7 +303,7 @@ export function PlannerScreen() {
   }
 
   async function sendPrompt(promptOverride?: string, isNewChat = false) {
-    if (loading || historyLoading) {
+    if (loading) {
       return;
     }
 
@@ -162,10 +319,6 @@ export function PlannerScreen() {
       return;
     }
 
-    if (chat && isNewChat) {
-      setChatNotice(limitNotice(chat));
-      return;
-    }
     if (chat && !isNewChat && !chat.can_follow_up) {
       setChatNotice(limitNotice(chat));
       return;
@@ -173,7 +326,7 @@ export function PlannerScreen() {
 
     const destinationContext = chat?.destination_context ?? (trimmedBrief || null);
     const previousMessages = messages;
-    const previousSetupExpanded = setupExpanded;
+    const previousView = view;
     const nextMessages: PlannerMessage[] = [...messages, { role: "user", content: userText }];
     setMessages(nextMessages);
     setDraft("");
@@ -181,7 +334,7 @@ export function PlannerScreen() {
     setChatNotice(null);
     setLoading(true);
     setPlannerStatus(null);
-    setSetupExpanded(false);
+    setView("chat");
 
     if (isDemoSession) {
       const reply = localPlannerFallback(activeMode, destinationContext ?? "", userText);
@@ -200,7 +353,7 @@ export function PlannerScreen() {
       const userCount = allMessages.filter((message) => message.role === "user").length;
       const used = Math.max(0, userCount - 1);
       const nextChat: PlannerChatState = {
-        chat_id: chat?.chat_id ?? "demo-chat",
+        chat_id: chat?.chat_id ?? `demo-chat-${Date.now()}`,
         mode: activeMode,
         destination_context: destinationContext,
         messages: allMessages,
@@ -210,16 +363,15 @@ export function PlannerScreen() {
         created_at: chat?.created_at ?? now,
         updated_at: now,
       };
+      const nextChats = upsertDemoChat(demoChats, nextChat);
+      setDemoChats(nextChats);
+      setSummaries(nextChats.map(summarizeChat));
       try {
-        window.localStorage.setItem(DEMO_CHAT_KEY, JSON.stringify(nextChat));
+        window.localStorage.setItem(DEMO_CHATS_KEY, JSON.stringify(nextChats));
       } catch {
         // Ignore storage errors (private mode); the demo chat still works for this visit.
       }
-      setChat(nextChat);
-      setMode(nextChat.mode);
-      setTripBrief(nextChat.destination_context ?? "");
-      setMessages(nextChat.messages.map((message) => ({ role: message.role, content: message.content })));
-      setChatNotice(nextChat.can_follow_up ? null : limitNotice(nextChat));
+      applyChatState(nextChat);
       setLoading(false);
       return;
     }
@@ -231,7 +383,8 @@ export function PlannerScreen() {
         body: {
           mode: activeMode,
           destination_context: destinationContext,
-          new_chat: isNewChat,
+          new_chat: isNewChat || !chat,
+          chat_id: chat?.chat_id ?? null,
           messages: nextMessages
             .filter(
               (message, index) =>
@@ -252,6 +405,7 @@ export function PlannerScreen() {
 
       if (data.chat) {
         applyChatState(data.chat);
+        setSummaries((current) => upsertSummary(current, data.chat as PlannerChatState));
       } else {
         setMessages([...nextMessages, { role: "assistant", content: data.reply }]);
       }
@@ -259,13 +413,14 @@ export function PlannerScreen() {
       if (caught instanceof ApiError && caught.code === "http") {
         setMessages(previousMessages);
         setDraft(activePrompt);
-        setSetupExpanded(previousSetupExpanded);
-        if (caught.status === 429 && !isNewChat) {
+        setView(previousView);
+        if (caught.status === 429 && chat) {
           try {
-            const latest = await request<PlannerChatState | null>("/planner/chat", { auth: true });
-            if (latest) {
-              applyChatState(latest);
-            }
+            const latest = await request<PlannerChatState>(
+              `/planner/chats/${encodeURIComponent(chat.chat_id)}`,
+              { auth: true }
+            );
+            applyChatState(latest);
           } catch {
             // Keep the server's limit message even if refresh fails.
           }
@@ -306,18 +461,101 @@ export function PlannerScreen() {
     void sendPrompt(undefined, true);
   }
 
+  if (view === "list") {
+    return (
+      <div className="screen planner-screen planner-list-screen">
+        <section className="planner-list-header">
+          <div>
+            <p className="hero-eyebrow">Trip planner</p>
+            <h1 className="hero-title">Your trip chats.</h1>
+            <p className="hero-subtitle">
+              Pick a saved chat to continue, or start a new trip plan.
+            </p>
+          </div>
+          <button type="button" className="button button-primary" onClick={startNewChat}>
+            New chat
+          </button>
+        </section>
+
+        {listError ? (
+          <p className="error-text" role="alert">
+            {listError}
+          </p>
+        ) : null}
+
+        {listLoading ? (
+          <div className="card">
+            <p className="meta-text">Loading your chats...</p>
+          </div>
+        ) : summaries.length === 0 ? (
+          <div className="card planner-empty">
+            <h2 className="card-title">No trip chats yet</h2>
+            <p className="card-subtitle">
+              Start a new chat and SafeRoute will build a full trip plan for you.
+            </p>
+            <button type="button" className="button button-primary" onClick={startNewChat}>
+              Start planning
+            </button>
+          </div>
+        ) : (
+          <div className="chat-list">
+            {summaries.map((summary) => (
+              <button
+                key={summary.chat_id}
+                type="button"
+                className="chat-list-item"
+                onClick={() => void openChat(summary)}
+                disabled={openingId !== null}
+              >
+                <span className="chat-list-top">
+                  <span className="chat-list-title">{summary.title}</span>
+                  <span
+                    className={`chat-mode-pill ${
+                      summary.mode === "SAFE" ? "chat-mode-safe" : "chat-mode-general"
+                    }`}
+                  >
+                    {summary.mode === "SAFE" ? "Safe" : "General"}
+                  </span>
+                </span>
+                {summary.preview ? <span className="chat-list-preview">{summary.preview}</span> : null}
+                <span className="chat-list-meta">
+                  <span>{formatChatDate(summary.updated_at)}</span>
+                  <span>
+                    {summary.message_count} message{summary.message_count === 1 ? "" : "s"}
+                  </span>
+                  <span className="chat-list-arrow">
+                    {openingId === summary.chat_id ? "Opening..." : "Open"}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="screen planner-screen">
+      <div className="planner-chat-top">
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          onClick={showChatList}
+          disabled={loading}
+        >
+          ← All chats
+        </button>
+        <span className="planner-chat-mode">
+          {mode === "SAFE" ? "Safe plan" : "General plan"}
+        </span>
+      </div>
+
       <div className="planner-messages" ref={scrollRef}>
-        {historyLoading ? (
-          <div className="bubble assistant-bubble">
-            <p className="bubble-label assistant-label">Planner</p>
-            <p className="bubble-text">Loading your saved planner chat...</p>
-          </div>
-        ) : !hasConversation || setupExpanded ? (
+        {view === "new" ? (
           <form className="planner-setup" onSubmit={handleBriefSubmit}>
             <section className="hero hero-green">
-              <p className="hero-eyebrow">Trip planner</p>
+              <p className="hero-eyebrow">New trip chat</p>
               <h1 className="hero-title">Plan a trip like a conversation.</h1>
               <p className="hero-subtitle">
                 Tell me where you want to go and for how many days. I will build the first plan, and
@@ -360,29 +598,23 @@ export function PlannerScreen() {
             </button>
           </form>
         ) : (
-          <div className="compact-setup">
-            <div>
-              <p className="compact-title">{mode === "SAFE" ? "Safe" : "General"} plan</p>
-              <p className="compact-meta">{tripBrief}</p>
-            </div>
-            <button
-              type="button"
-              className="chip chip-small"
-              onClick={() => setSetupExpanded(true)}
-            >
-              Edit
-            </button>
-          </div>
-        )}
+          <>
+            {hasConversation ? (
+              <div className="compact-setup">
+                <div>
+                  <p className="compact-title">{mode === "SAFE" ? "Safe" : "General"} plan</p>
+                  <p className="compact-meta">{tripBrief}</p>
+                </div>
+              </div>
+            ) : null}
 
-        {plannerStatus ? (
-          <div className="bubble status-card">
-            <p>{plannerStatus}</p>
-          </div>
-        ) : null}
+            {plannerStatus ? (
+              <div className="bubble status-card">
+                <p>{plannerStatus}</p>
+              </div>
+            ) : null}
 
-        {!historyLoading
-          ? messages.map((message, index) => (
+            {messages.map((message, index) => (
               <div
                 key={`${message.role}-${index}`}
                 className={`bubble ${message.role === "user" ? "user-bubble" : "assistant-bubble"}`}
@@ -406,23 +638,30 @@ export function PlannerScreen() {
                   </Suspense>
                 )}
               </div>
-            ))
-          : null}
-        {loading ? (
-          <div className="bubble assistant-bubble">
-            <p className="bubble-label assistant-label">Planner</p>
-            <p className="bubble-text">Thinking through your trip...</p>
-          </div>
-        ) : null}
+            ))}
+            {loading ? (
+              <div className="bubble assistant-bubble">
+                <p className="bubble-label assistant-label">Planner</p>
+                <p className="bubble-text">Thinking through your trip...</p>
+              </div>
+            ) : null}
 
-        {chatNotice ? (
+            {chatNotice ? (
+              <div className="bubble status-card" role="status">
+                <p>{chatNotice}</p>
+              </div>
+            ) : null}
+          </>
+        )}
+
+        {view === "new" && chatNotice ? (
           <div className="bubble status-card" role="status">
             <p>{chatNotice}</p>
           </div>
         ) : null}
       </div>
 
-      {hasConversation && !setupExpanded && (!chat || chat.can_follow_up) ? (
+      {view === "chat" && hasConversation && (!chat || chat.can_follow_up) ? (
         <div className="composer">
           <textarea
             className="composer-input"

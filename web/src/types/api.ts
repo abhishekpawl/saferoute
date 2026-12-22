@@ -123,11 +123,23 @@ export type PlannerChatState = {
   updated_at: string;
 };
 
+export type PlannerChatSummary = {
+  chat_id: string;
+  mode: PlannerMode;
+  destination_context: string | null;
+  title: string;
+  preview: string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlannerChatRequest = {
   mode: PlannerMode;
   destination_context?: string | null;
   messages: PlannerMessage[];
   new_chat?: boolean;
+  chat_id?: string | null;
 };
 
 export type PlannerChatResponse = {

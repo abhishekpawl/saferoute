@@ -63,6 +63,7 @@ export function AppShell() {
           <NavLink
             key={tab.path}
             to={tab.path}
+            aria-label={tab.label}
             className={({ isActive }) => `bottom-nav-item ${isActive ? "bottom-nav-item-active" : ""}`}
           >
             <span className="bottom-nav-icon">

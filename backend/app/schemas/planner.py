@@ -18,6 +18,7 @@ class PlannerChatRequest(BaseModel):
     destination_context: str | None = Field(default=None, max_length=400)
     messages: list[PlannerChatMessageIn] = Field(min_length=1, max_length=30)
     new_chat: bool = False
+    chat_id: str | None = None
 
 
 class PlannerChatMessageOut(BaseModel):
@@ -37,6 +38,17 @@ class PlannerChatStateOut(BaseModel):
     follow_ups_used: int
     follow_ups_limit: int
     can_follow_up: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class PlannerChatSummaryOut(BaseModel):
+    chat_id: str
+    mode: str
+    destination_context: str | None = None
+    title: str
+    preview: str
+    message_count: int
     created_at: datetime
     updated_at: datetime
 

@@ -5,9 +5,37 @@ import { appConfig } from "../config";
 import { useAuth } from "../context/AuthContext";
 import { useRealtime } from "../hooks/useRealtime";
 import { DEFAULT_CENTER, getCurrentPosition } from "../lib/geo";
-import type { SOSResponse } from "../types/api";
+import type { RealtimeEvent, SOSResponse } from "../types/api";
 
 const TRACKING_INTERVAL_MS = 10000;
+
+function describeEvent(event: RealtimeEvent): { title: string; detail: string } {
+  const payload = event.payload ?? {};
+  if (event.type === "sos:trigger") {
+    const traveler = typeof payload.traveler_name === "string" ? payload.traveler_name : "A traveler";
+    const message = typeof payload.message === "string" && payload.message ? payload.message : "";
+    const status = typeof payload.status === "string" ? payload.status.toLowerCase() : "open";
+    return {
+      title: "SOS alert",
+      detail: `${traveler} needs help (${status}).${message ? ` Message: ${message}` : ""}`,
+    };
+  }
+  if (event.type === "sos:accepted") {
+    const count = typeof payload.notified_guardians === "number" ? payload.notified_guardians : 0;
+    return {
+      title: "SOS sent",
+      detail: `Alert dispatched to ${count} nearby guardian${count === 1 ? "" : "s"}.`,
+    };
+  }
+  if (event.type === "error") {
+    const message = typeof payload.message === "string" ? payload.message : "Something went wrong.";
+    return { title: "Connection notice", detail: message };
+  }
+  return {
+    title: event.type.replace(/[:_]/g, " "),
+    detail: "Activity update received.",
+  };
+}
 
 export function SafetyScreen() {
   const { token, user, isDemoSession } = useAuth();
@@ -178,12 +206,11 @@ export function SafetyScreen() {
             </label>
           </div>
           <p className="meta-text">
-            Connection:{" "}
             {isDemoSession
-              ? "Demo mode"
+              ? "Simulated in demo mode"
               : connected
-                ? "Realtime channel connected"
-                : "Waiting for realtime channel"}
+                ? "Live updates connected"
+                : "Connecting live updates..."}
           </p>
           {trackingMessage ? <p className="warning-text">{trackingMessage}</p> : null}
         </section>
@@ -225,7 +252,7 @@ export function SafetyScreen() {
 
         <section className="card">
           <h2 className="card-title">Activity feed</h2>
-          <p className="card-subtitle">Recent WebSocket messages for {user?.name ?? "this user"}.</p>
+          <p className="card-subtitle">Recent safety activity for {user?.name ?? "you"}.</p>
           <div className="feed">
             {isDemoSession ? (
               <p className="meta-text">
@@ -234,12 +261,15 @@ export function SafetyScreen() {
             ) : events.length === 0 ? (
               <p className="meta-text">No events received yet.</p>
             ) : (
-              events.map((event, index) => (
-                <div key={`${event.type}-${index}`} className="feed-item">
-                  <p className="feed-type">{event.type}</p>
-                  <p className="feed-payload">{JSON.stringify(event.payload ?? {})}</p>
-                </div>
-              ))
+              events.map((event, index) => {
+                const described = describeEvent(event);
+                return (
+                  <div key={`${event.type}-${index}`} className="feed-item">
+                    <p className="feed-type">{described.title}</p>
+                    <p className="feed-payload">{described.detail}</p>
+                  </div>
+                );
+              })
             )}
           </div>
         </section>

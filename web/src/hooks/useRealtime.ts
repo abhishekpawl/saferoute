@@ -24,6 +24,14 @@ export function useRealtime(token: string | null) {
     socket.onmessage = (message) => {
       try {
         const parsed = JSON.parse(String(message.data)) as RealtimeEvent;
+        // Technical handshake/ack events are not meaningful to the user.
+        if (
+          parsed.type === "connection:ready" ||
+          parsed.type === "pong" ||
+          parsed.type === "location:ack"
+        ) {
+          return;
+        }
         setEvents((current) => [parsed, ...current].slice(0, 20));
       } catch {
         setEvents((current) => [

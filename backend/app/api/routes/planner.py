@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.asyncio import Redis
@@ -17,6 +18,7 @@ from app.schemas.planner import (
     PlannerChatRequest,
     PlannerChatResponse,
     PlannerChatStateOut,
+    PlannerChatSummaryOut,
 )
 from app.services.planner_service import generate_planner_reply
 from app.services.rate_limit_service import enforce_ip_rate_limit
@@ -47,15 +49,48 @@ def _ip_chat_limit_message(settings: Settings) -> str:
     )
 
 
-async def _get_user_chat(session: AsyncSession, user_id: str) -> PlannerChat | None:
-    result = await session.execute(
+async def _get_user_chat(
+    session: AsyncSession, user_id: str, chat_id: str | None = None
+) -> PlannerChat | None:
+    query = (
         select(PlannerChat)
         .where(PlannerChat.user_id == user_id)
         .options(selectinload(PlannerChat.messages))
-        .order_by(PlannerChat.created_at.asc())
-        .limit(1)
     )
+    if chat_id is not None:
+        try:
+            UUID(chat_id)
+        except ValueError:
+            return None
+        query = query.where(PlannerChat.id == chat_id)
+    else:
+        query = query.order_by(PlannerChat.updated_at.desc())
+    result = await session.execute(query.limit(1))
     return result.scalar_one_or_none()
+
+
+def _truncate(text: str, limit: int) -> str:
+    cleaned = " ".join(text.split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 3].rstrip() + "..."
+
+
+def _to_summary(chat: PlannerChat) -> PlannerChatSummaryOut:
+    rows = sorted(list(chat.messages), key=lambda item: item.position)
+    first_user = next((item.content for item in rows if item.role == "user"), "")
+    title_source = (chat.destination_context or first_user or "New trip plan").strip()
+    last_message = rows[-1].content if rows else ""
+    return PlannerChatSummaryOut(
+        chat_id=chat.id,
+        mode=str(chat.mode),
+        destination_context=chat.destination_context,
+        title=_truncate(title_source, 60),
+        preview=_truncate(last_message, 120),
+        message_count=len(rows),
+        created_at=chat.created_at,
+        updated_at=chat.updated_at,
+    )
 
 
 def _to_state(chat: PlannerChat, messages: list[PlannerMessage] | None = None) -> PlannerChatStateOut:
@@ -88,6 +123,32 @@ async def get_planner_chat(
     return _to_state(chat)
 
 
+@router.get("/chats", response_model=list[PlannerChatSummaryOut])
+async def list_planner_chats(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[PlannerChatSummaryOut]:
+    result = await session.execute(
+        select(PlannerChat)
+        .where(PlannerChat.user_id == current_user.id)
+        .options(selectinload(PlannerChat.messages))
+        .order_by(PlannerChat.updated_at.desc())
+    )
+    return [_to_summary(chat) for chat in result.scalars().all()]
+
+
+@router.get("/chats/{chat_id}", response_model=PlannerChatStateOut)
+async def get_planner_chat_by_id(
+    chat_id: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PlannerChatStateOut:
+    chat = await _get_user_chat(session, current_user.id, chat_id)
+    if chat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found.")
+    return _to_state(chat)
+
+
 @router.post("/chat", response_model=PlannerChatResponse)
 async def planner_chat(
     payload: PlannerChatRequest,
@@ -117,9 +178,12 @@ async def planner_chat(
             detail="Enter a trip brief or follow-up question.",
         )
 
-    chat = await _get_user_chat(session, current_user.id)
-    if chat is not None and payload.new_chat:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
+    if payload.new_chat:
+        chat = None
+    else:
+        chat = await _get_user_chat(session, current_user.id, payload.chat_id)
+        if chat is None and payload.chat_id is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found.")
 
     if chat is None:
         chat_count_result = await session.execute(

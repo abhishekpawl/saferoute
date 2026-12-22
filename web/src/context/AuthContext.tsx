@@ -125,6 +125,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           method: "POST",
           body: { phone, name, role },
           auth: false,
+          timeoutMs: 45000,
         });
       },
       verifyOtp: async ({ phone, otp, name, role }) => {
@@ -133,6 +134,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
             method: "POST",
             body: { phone, otp, name, role },
             auth: false,
+            timeoutMs: 45000,
           });
           persistSession(data.access_token, data.user);
         } catch (error) {

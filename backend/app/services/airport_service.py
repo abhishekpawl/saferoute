@@ -110,7 +110,7 @@ def _score(record: AirportRecord, normalized: str, tokens: list[str]) -> int:
 
         city_matched = False
         if record.normalized_city == normalized:
-            score += 900
+            score += 1400
             city_matched = True
         elif record.normalized_city.startswith(normalized):
             score += 720
@@ -119,16 +119,28 @@ def _score(record: AirportRecord, normalized: str, tokens: list[str]) -> int:
             score += 540
             city_matched = True
 
-        # Avoid double-counting a multi-word city as a name match, so an exact
-        # city match (e.g. Mumbai -> BOM) beats "Navi Mumbai" (NMI).
+        # Count only the strongest signal (city, then name, then keyword) so
+        # an alias or multi-word city cannot double-count and outrank an exact
+        # city match (e.g. Mumbai -> BOM over Navi Mumbai -> NMI).
+        name_matched = False
         if not city_matched:
             if record.normalized_name == normalized:
-                score += 820
+                score += 850
+                name_matched = True
             elif record.normalized_name.startswith(normalized):
-                score += 640
+                score += 660
+                name_matched = True
+                if len(token) >= 3 and token in name_words:
+                    score += 600
             elif len(token) >= 2 and any(word.startswith(token) for word in name_words):
-                score += 460
-        if len(token) >= 2 and any(word.startswith(token) for word in keyword_words):
+                score += 480
+                name_matched = True
+        if (
+            not city_matched
+            and not name_matched
+            and len(token) >= 2
+            and any(word.startswith(token) for word in keyword_words)
+        ):
             score += 500
     else:
         city_matched = False
@@ -138,17 +150,21 @@ def _score(record: AirportRecord, normalized: str, tokens: list[str]) -> int:
         elif record.normalized_city.startswith(normalized):
             score += 720
             city_matched = True
+        name_matched = False
         if not city_matched:
             if record.normalized_name == normalized:
-                score += 820
+                score += 850
+                name_matched = True
             elif record.normalized_name.startswith(normalized):
-                score += 640
-        if all(any(word.startswith(token) for word in city_words) for token in tokens):
-            score += 180
-        if all(any(word.startswith(token) for word in name_words) for token in tokens):
-            score += 120
-        if all(any(word.startswith(token) for word in keyword_words) for token in tokens):
-            score += 100
+                score += 660
+                name_matched = True
+        if not city_matched and not name_matched:
+            if all(any(word.startswith(token) for word in city_words) for token in tokens):
+                score += 200
+            if all(any(word.startswith(token) for word in name_words) for token in tokens):
+                score += 160
+            if all(any(word.startswith(token) for word in keyword_words) for token in tokens):
+                score += 120
     return score
 
 

@@ -92,6 +92,7 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<AirportSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
   const listboxId = `${id}-listbox`;
   const query = value.trim();
@@ -100,6 +101,7 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
   useEffect(() => {
     if (!open || query.length < 2) {
       setLoading(false);
+      setFailed(false);
       setSuggestions([]);
       setHighlighted(-1);
       return;
@@ -107,6 +109,7 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
 
     let cancelled = false;
     setLoading(true);
+    setFailed(false);
     const timer = window.setTimeout(() => {
       request<AirportSuggestion[]>(
         `/tickets/airports?q=${encodeURIComponent(query)}&limit=6`,
@@ -118,7 +121,9 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
           setHighlighted(-1);
         })
         .catch(() => {
-          if (!cancelled) setSuggestions([]);
+          if (cancelled) return;
+          setSuggestions([]);
+          setFailed(true);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -207,6 +212,10 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
             {loading ? (
               <li className="airport-suggestion-empty" role="presentation">
                 Searching airports...
+              </li>
+            ) : failed ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                Airport search is unavailable right now
               </li>
             ) : suggestions.length === 0 ? (
               <li className="airport-suggestion-empty" role="presentation">

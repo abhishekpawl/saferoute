@@ -327,6 +327,7 @@ The backend is mounted under `/api/v1`.
 
 ### Tickets
 
+- `GET /tickets/airports?q=delhi&limit=6` — airport autocomplete search over the bundled dataset
 - `POST /tickets/search`
 
 ### Planner
@@ -359,6 +360,7 @@ The backend is mounted under `/api/v1`.
 
 - The current flow is redirect-based and does not yet fetch live provider fares.
 - It is structured to support official provider APIs or MCP-based adapters later.
+- Air mode includes debounced airport autocomplete from a bundled subset of the public-domain [OurAirports](https://ourairports.com/data/) dataset (scheduled-service airports with IATA codes). Refresh it with `backend/.venv/bin/python backend/scripts/build_airports_data.py`.
 
 ### Rate Limiting
 

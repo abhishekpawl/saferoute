@@ -62,6 +62,15 @@ export type RealtimeEvent = {
 export type TicketMode = "AIR" | "TRAIN" | "BUS";
 export type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
 
+export type AirportSuggestion = {
+  iata: string;
+  icao: string;
+  name: string;
+  city: string;
+  country: string;
+  country_name: string;
+};
+
 export type TicketSearchPayload = {
   mode: TicketMode;
   origin: string;

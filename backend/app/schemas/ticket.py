@@ -34,6 +34,15 @@ class TicketSearchIn(BaseModel):
         return self
 
 
+class AirportOut(BaseModel):
+    iata: str
+    icao: str
+    name: str
+    city: str
+    country: str
+    country_name: str
+
+
 class TicketProviderResult(BaseModel):
     provider_id: str
     provider_name: str

@@ -1,7 +1,8 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { API_BASE_URL, request } from "../api/client";
 import type {
+  AirportSuggestion,
   CabinClass,
   TicketMode,
   TicketProviderResult,
@@ -77,6 +78,175 @@ function buildLocalFallbackResults(
     redirect_label: "Open On Site",
     notes: commonNotes,
   }));
+}
+
+type AirportInputProps = {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+};
+
+function AirportInput({ id, label, value, placeholder, onChange }: AirportInputProps) {
+  const [open, setOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<AirportSuggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const listboxId = `${id}-listbox`;
+  const query = value.trim();
+  const showPanel = open && query.length >= 2;
+
+  useEffect(() => {
+    if (!open || query.length < 2) {
+      setLoading(false);
+      setSuggestions([]);
+      setHighlighted(-1);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      request<AirportSuggestion[]>(
+        `/tickets/airports?q=${encodeURIComponent(query)}&limit=6`,
+        { auth: false, timeoutMs: 8000 }
+      )
+        .then((items) => {
+          if (cancelled) return;
+          setSuggestions(items);
+          setHighlighted(-1);
+        })
+        .catch(() => {
+          if (!cancelled) setSuggestions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  function choose(airport: AirportSuggestion) {
+    const cityOrName = airport.city || airport.name;
+    onChange(`${airport.iata} - ${cityOrName}`);
+    setOpen(false);
+    setSuggestions([]);
+    setHighlighted(-1);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!showPanel) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlighted((current) =>
+        suggestions.length === 0 ? -1 : (current + 1) % suggestions.length
+      );
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlighted((current) =>
+        suggestions.length === 0
+          ? -1
+          : current <= 0
+            ? suggestions.length - 1
+            : current - 1
+      );
+    } else if (event.key === "Enter" && highlighted >= 0 && suggestions[highlighted]) {
+      event.preventDefault();
+      choose(suggestions[highlighted]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      setHighlighted(-1);
+    }
+  }
+
+  return (
+    <div className="field airport-field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <div
+        className="combobox"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setOpen(false);
+            setHighlighted(-1);
+          }
+        }}
+      >
+        <input
+          id={id}
+          className="input"
+          role="combobox"
+          aria-expanded={showPanel}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            showPanel && highlighted >= 0 && suggestions[highlighted]
+              ? `${id}-option-${highlighted}`
+              : undefined
+          }
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => {
+            onChange(event.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={handleKeyDown}
+        />
+        {showPanel ? (
+          <ul className="airport-suggestions" id={listboxId} role="listbox">
+            {loading ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                Searching airports...
+              </li>
+            ) : suggestions.length === 0 ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                No matching airports
+              </li>
+            ) : (
+              suggestions.map((airport, index) => (
+                <li
+                  key={airport.iata}
+                  id={`${id}-option-${index}`}
+                  role="option"
+                  aria-selected={index === highlighted}
+                >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className={`airport-option ${index === highlighted ? "airport-option-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlighted(index)}
+                    onClick={() => choose(airport)}
+                  >
+                    <span className="airport-code">{airport.iata}</span>
+                    <span className="airport-text">
+                      <span className="airport-title">
+                        {airport.city || airport.name}
+                        {airport.city && airport.name ? ` · ${airport.name}` : ""}
+                      </span>
+                      <span className="airport-sub">
+                        {[airport.country_name, airport.icao].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 export function TicketSearchScreen() {
@@ -173,24 +343,45 @@ export function TicketSearchScreen() {
         </div>
 
         <div className="field-grid">
-          <label className="field">
-            <span className="field-label">Origin</span>
-            <input
-              className="input"
-              value={origin}
-              onChange={(event) => setOrigin(event.target.value)}
-              placeholder={mode === "AIR" ? "Origin city or code (e.g. DEL)" : "Origin"}
-            />
-          </label>
-          <label className="field">
-            <span className="field-label">Destination</span>
-            <input
-              className="input"
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-              placeholder={mode === "AIR" ? "Destination city or code (e.g. BOM)" : "Destination"}
-            />
-          </label>
+          {mode === "AIR" ? (
+            <>
+              <AirportInput
+                id="ticket-origin"
+                label="Origin"
+                value={origin}
+                onChange={setOrigin}
+                placeholder="City or airport code (e.g. Delhi or DEL)"
+              />
+              <AirportInput
+                id="ticket-destination"
+                label="Destination"
+                value={destination}
+                onChange={setDestination}
+                placeholder="City or airport code (e.g. Mumbai or BOM)"
+              />
+            </>
+          ) : (
+            <>
+              <label className="field">
+                <span className="field-label">Origin</span>
+                <input
+                  className="input"
+                  value={origin}
+                  onChange={(event) => setOrigin(event.target.value)}
+                  placeholder="Origin"
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Destination</span>
+                <input
+                  className="input"
+                  value={destination}
+                  onChange={(event) => setDestination(event.target.value)}
+                  placeholder="Destination"
+                />
+              </label>
+            </>
+          )}
           <label className="field">
             <span className="field-label">Departure date</span>
             <input

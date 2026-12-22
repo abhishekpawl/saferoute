@@ -507,7 +507,9 @@ export function PlannerScreen() {
 
         {chatLimitReached ? (
           <p className="helper-text">
-            Chat limit reached for now. Open your saved chat to continue.
+            You've reached the chat limit for your account ({limits.max_chats_per_user} saved{" "}
+            {limits.max_chats_per_user === 1 ? "chat" : "chats"} for now). Open your saved chat to
+            continue.
           </p>
         ) : null}
 

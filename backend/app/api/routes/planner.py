@@ -30,13 +30,21 @@ router = APIRouter()
 
 def _chat_limit_message(settings: Settings) -> str:
     chats = settings.planner_max_chats_per_user
-    followups = settings.planner_max_followups_per_chat
     chat_label = "chat" if chats == 1 else "chats"
+    return (
+        "You've reached the planner chat limit for your account. "
+        f"You can have {chats} saved {chat_label} for now — open a saved chat to continue. "
+        "Your chat history is saved."
+    )
+
+
+def _followup_limit_message(settings: Settings) -> str:
+    followups = settings.planner_max_followups_per_chat
     followup_label = "follow-up question" if followups == 1 else "follow-up questions"
     return (
-        "MVP limit reached: SafeRoute planner usage is extremely limited during MVP — "
-        f"each account can have {chats} {chat_label} with {followups} {followup_label} right now. "
-        "Your chat history is saved."
+        "You've reached the follow-up limit for this chat. "
+        f"Each chat includes {followups} {followup_label} for now. "
+        "Your conversation is saved and stays available."
     )
 
 
@@ -44,9 +52,8 @@ def _ip_chat_limit_message(settings: Settings) -> str:
     chats = settings.planner_max_chats_per_ip
     chat_label = "chat" if chats == 1 else "chats"
     return (
-        "MVP limit reached: SafeRoute planner usage is extremely limited during MVP — "
-        f"only {chats} planner {chat_label} can be started from the same IP address right now. "
-        "Please return to your saved chat or try again later."
+        f"New planner chats are temporarily limited to {chats} per network. "
+        "Please open an existing chat or try again later."
     )
 
 
@@ -176,7 +183,7 @@ async def planner_chat(
         scope="planner:chat",
         limit=settings.rate_limit_planner_per_ip,
         window_seconds=settings.rate_limit_planner_window_seconds,
-        detail_prefix="Too many planner requests from this IP address.",
+        detail_prefix="You're making planner requests too quickly.",
     )
     client_ip = get_client_ip(request)
     stored_ip = None if client_ip == "unknown" else client_ip
@@ -229,7 +236,10 @@ async def planner_chat(
         existing_user_messages = sum(1 for item in prior_messages if item.role == "user")
         follow_ups_used = max(0, existing_user_messages - 1)
         if existing_user_messages > 0 and follow_ups_used >= settings.planner_max_followups_per_chat:
-            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_chat_limit_message(settings))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=_followup_limit_message(settings),
+            )
         next_position = max((item.position for item in prior_messages), default=-1) + 1
 
     user_row = PlannerMessage(

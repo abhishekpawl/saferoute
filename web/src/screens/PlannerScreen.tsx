@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { API_BASE_URL, ApiError, request } from "../api/client";
+import { ApiError, request } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type {
   PlannerChatResponse,
@@ -234,10 +234,9 @@ export function PlannerScreen() {
       });
 
       if (data.fallback_used) {
+        console.warn("Planner fallback response used.", data.diagnostic);
         setPlannerStatus(
-          `Planner fallback response used. ${
-            data.diagnostic ? `Reason: ${data.diagnostic}` : "The live model did not answer."
-          }`
+          "The AI planner is temporarily unavailable. Showing a basic starting point instead."
         );
       } else {
         setPlannerStatus(null);
@@ -268,11 +267,11 @@ export function PlannerScreen() {
         const message =
           caught instanceof ApiError
             ? caught.code === "timeout"
-              ? `Planner request to ${API_BASE_URL} timed out before the model finished responding.`
+              ? "The planner took too long to respond. Please try again."
               : caught.code === "network"
-                ? `Planner request failed before reaching ${API_BASE_URL}.`
-                : `Planner request reached ${API_BASE_URL} but failed before a model response was returned. Check backend status and logs.`
-            : `Planner request failed before reaching ${API_BASE_URL}.`;
+                ? "Could not connect. Please check your internet connection and try again."
+                : "The AI planner is temporarily unavailable. Showing a basic starting point instead."
+            : "Could not connect. Please try again.";
         setPlannerStatus(message);
         setMessages([
           ...nextMessages,

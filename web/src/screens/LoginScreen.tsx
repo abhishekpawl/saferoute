@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { API_BASE_URL, ApiError } from "../api/client";
+import { ApiError } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { appConfig } from "../config";
 import type { UserRole } from "../types/api";
@@ -9,14 +9,17 @@ type LoginStep = "phone" | "otp";
 
 function loginErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
+    if (error.code === "http" && error.status === 429) {
+      return error.message;
+    }
     if (error.code === "network") {
-      return `Could not reach the SafeRoute API at ${API_BASE_URL}. Confirm VITE_API_URL is set correctly for this deployment and that this site's origin is allowed in the backend's CORS_ORIGINS.`;
+      return "Could not connect. Please check your internet connection and try again.";
     }
     if (error.code === "timeout") {
-      return `The SafeRoute API at ${API_BASE_URL} took too long to respond. It may be waking up or unavailable — please try again.`;
+      return "The server took too long to respond. Please try again.";
     }
-    if (error.code === "http") {
-      return error.message;
+    if (error.code === "http" && (error.status ?? 0) >= 500) {
+      return "The service is temporarily unavailable. Please try again shortly.";
     }
   }
   return fallback;
@@ -49,7 +52,7 @@ export function LoginScreen() {
       setError(
         loginErrorMessage(
           caught,
-          "Could not request an OTP. Check that the SafeRoute API is reachable and try again."
+          "Could not request an OTP. Please try again."
         )
       );
     } finally {

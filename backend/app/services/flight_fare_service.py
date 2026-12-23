@@ -320,7 +320,7 @@ def _fetch_fares_sync(
         exclude_basic_economy=payload.exclude_basic_economy,
     )
 
-    attempts = 2
+    attempts = 3
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
@@ -337,17 +337,36 @@ def _fetch_fares_sync(
                 exc,
             )
             if attempt + 1 < attempts:
-                time.sleep(0.5)
+                time.sleep(0.5 * (attempt + 1))
     if last_error is not None:
         raise last_error
     return _CachedFareResult(itineraries=[], metadata=None)
 
 
-def _unavailable(currency: str, trip_type: str | None) -> FlightFareSearchResult:
+def _failure_reason(exc: Exception) -> str:
+    name = type(exc).__name__
+    module = type(exc).__module__
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    if isinstance(exc, ImportError):
+        return "dependency"
+    if any(
+        token in name.lower()
+        for token in ("parser", "json", "attribute", "index", "key", "value", "type")
+    ):
+        return "parse"
+    if "primp" in module or "connect" in name.lower() or "network" in name.lower():
+        return "network"
+    return "upstream"
+
+
+def _unavailable(
+    currency: str, trip_type: str | None, reason: str = "unknown"
+) -> FlightFareSearchResult:
     return FlightFareSearchResult(
         itinerary=[],
         metadata=None,
-        status="unavailable",
+        status=f"unavailable_{reason}",
         message="Live fares are unavailable right now. You can still open a provider site.",
         currency=currency,
         trip_type=trip_type,
@@ -401,23 +420,23 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
                 timeout=settings.fast_flights_timeout_seconds,
             )
             _cache_set(key, cached)
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             logger.warning("Flight fare lookup timed out after %ss", settings.fast_flights_timeout_seconds)
             failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
             _cache_set(key, failure, ttl_seconds=60)
-            return _unavailable(currency, trip_type)
+            return _unavailable(currency, trip_type, _failure_reason(exc))
         except ImportError as exc:
             logger.warning("fast-flights dependency is unavailable: %s", exc)
             failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
             _cache_set(key, failure, ttl_seconds=60)
-            return _unavailable(currency, trip_type)
+            return _unavailable(currency, trip_type, _failure_reason(exc))
         except Exception as exc:  # noqa: BLE001 - upstream page/scraper errors are expected
             logger.warning(
                 "Flight fare lookup failed: %s: %s", type(exc).__name__, exc
             )
             failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
             _cache_set(key, failure, ttl_seconds=60)
-            return _unavailable(currency, trip_type)
+            return _unavailable(currency, trip_type, _failure_reason(exc))
 
     if cached.unavailable:
         return _unavailable(currency, trip_type)

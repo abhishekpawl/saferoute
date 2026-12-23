@@ -608,7 +608,7 @@ export function TicketSearchScreen() {
       const data = await request<TicketSearchResponse>("/tickets/search", {
         method: "POST",
         body: payload,
-        timeoutMs: 35000,
+        timeoutMs: 60000,
       });
       setFlightResults(data.flight_results ?? []);
       setFlightMetadata(data.flight_metadata ?? null);

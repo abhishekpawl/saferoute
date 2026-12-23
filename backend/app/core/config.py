@@ -73,6 +73,15 @@ class Settings(BaseSettings):
     fast_flights_reader_timeout_seconds: float = Field(
         default=15.0, ge=1, le=30, alias="FAST_FLIGHTS_READER_TIMEOUT_SECONDS"
     )
+    fast_flights_reader_target_urls_raw: str = Field(
+        default=(
+            "https://www.google.co.in/travel/flights/search,"
+            "https://www.google.com/travel/flights/search,"
+            "https://www.google.co.in/travel/flights,"
+            "https://www.google.com/travel/flights"
+        ),
+        alias="FAST_FLIGHTS_READER_TARGET_URLS",
+    )
 
     @property
     def fast_flights_fallback_urls(self) -> list[str]:
@@ -81,6 +90,15 @@ class Settings(BaseSettings):
             for url in self.fast_flights_fallback_urls_raw.split(",")
             if url.strip()
         ]
+
+    @property
+    def fast_flights_reader_target_urls(self) -> list[str]:
+        urls = [
+            url.strip()
+            for url in self.fast_flights_reader_target_urls_raw.split(",")
+            if url.strip()
+        ]
+        return urls or ["https://www.google.com/travel/flights"]
 
     @property
     def cors_origins(self) -> list[str]:

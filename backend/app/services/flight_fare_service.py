@@ -51,6 +51,7 @@ class _FetchOptions:
     reader_url: str
     reader_api_key: str | None
     reader_timeout_seconds: float
+    reader_targets: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -391,47 +392,55 @@ def _fetch_fares_sync(
     if options.reader_enabled and reader_url:
         import requests
 
-        target_url = "https://www.google.com/travel/flights?" + urlencode(
-            query.params()
-        )
+        target_params = urlencode(query.params())
         headers = {
             "Accept": "text/html,application/xhtml+xml",
             "X-Return-Format": "html",
         }
         if options.reader_api_key:
             headers["Authorization"] = f"Bearer {options.reader_api_key.strip()}"
-        if "{url}" in reader_url:
-            endpoint = reader_url.replace("{url}", quote(target_url, safe=""))
-        else:
-            endpoint = f"{reader_url.rstrip('/')}/{target_url}"
 
-        for reader_attempt in range(2):
-            try:
-                response = requests.get(
-                    endpoint, headers=headers, timeout=options.reader_timeout_seconds
-                )
-                response.raise_for_status()
-                parsed = parse(response.text)
-                return _convert_results(parsed, currency, options.max_results)
-            except FlightsNotFound:
-                return _CachedFareResult(itineraries=[], metadata=None)
-            except requests.Timeout as exc:
-                last_error = exc
-                logger.warning(
-                    "Flight fare reader fallback timed out after %ss",
-                    options.reader_timeout_seconds,
-                )
+        targets = [target.strip() for target in options.reader_targets if target.strip()]
+        if not targets:
+            targets = ["https://www.google.com/travel/flights"]
+        cycles = 2 if len(targets) == 1 else 1
+        timed_out = False
+        for cycle in range(cycles):
+            for target_base in targets:
+                separator = "&" if "?" in target_base else "?"
+                target_url = f"{target_base}{separator}{target_params}"
+                if "{url}" in reader_url:
+                    endpoint = reader_url.replace("{url}", quote(target_url, safe=""))
+                else:
+                    endpoint = f"{reader_url.rstrip('/')}/{target_url}"
+                try:
+                    response = requests.get(
+                        endpoint, headers=headers, timeout=options.reader_timeout_seconds
+                    )
+                    response.raise_for_status()
+                    parsed = parse(response.text)
+                    return _convert_results(parsed, currency, options.max_results)
+                except FlightsNotFound:
+                    return _CachedFareResult(itineraries=[], metadata=None)
+                except requests.Timeout as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Flight fare reader fallback timed out after %ss",
+                        options.reader_timeout_seconds,
+                    )
+                    timed_out = True
+                    break
+                except Exception as exc:  # noqa: BLE001 - reader fallback is best-effort
+                    last_error = exc
+                    logger.warning(
+                        "Flight fare reader fallback target failed: %s: %s",
+                        type(exc).__name__,
+                        exc,
+                    )
+            if timed_out:
                 break
-            except Exception as exc:  # noqa: BLE001 - reader fallback is best-effort
-                last_error = exc
-                logger.warning(
-                    "Flight fare reader fallback attempt %s failed: %s: %s",
-                    reader_attempt + 1,
-                    type(exc).__name__,
-                    exc,
-                )
-                if reader_attempt == 0:
-                    time.sleep(0.5)
+            if cycle + 1 < cycles:
+                time.sleep(0.4)
 
     if last_error is not None:
         raise last_error
@@ -537,6 +546,7 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
                 reader_url=settings.fast_flights_reader_url,
                 reader_api_key=settings.fast_flights_reader_api_key,
                 reader_timeout_seconds=settings.fast_flights_reader_timeout_seconds,
+                reader_targets=tuple(settings.fast_flights_reader_target_urls),
             )
             cached = await asyncio.wait_for(
                 asyncio.to_thread(

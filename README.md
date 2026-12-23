@@ -302,6 +302,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_READER_URL` | No | Reader endpoint used to fetch the public Google Flights page HTML when direct scraping is blocked. Empty (default) disables the reader fallback. Either a prefix that accepts the target URL appended to it (for example `https://r.jina.ai/`) or a template containing `{url}` |
 | `FAST_FLIGHTS_READER_API_KEY` | No | Optional bearer token for the configured reader endpoint |
 | `FAST_FLIGHTS_READER_TIMEOUT_SECONDS` | No | Per-attempt timeout for the reader fallback request, defaults to `15` |
+| `FAST_FLIGHTS_READER_TARGET_URLS` | No | Comma-separated Google Flights base URLs tried in order through the reader. Defaults to Google Flights `/search` and root URLs on `google.co.in` and `google.com` |
 
 ### Mobile
 

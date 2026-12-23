@@ -169,6 +169,117 @@ def _cache_set(key: str, value: _CachedFareResult) -> None:
         _cache[key] = (expires_at, value)
 
 
+class _ParsedFareResults(list):
+    metadata: Any = None
+
+
+def _expand_time(value: Any) -> tuple[int, int]:
+    if not isinstance(value, (list, tuple)):
+        return (0, 0)
+    padded = [*value, None, None]
+    return (int(padded[0] or 0), int(padded[1] or 0))
+
+
+def _parse_flights_html(html: str) -> _ParsedFareResults:
+    """Parse fast-flights HTML without losing valid fares to one bad option.
+
+    The upstream parser raises on entries such as combined "multi" itineraries
+    that omit a displayed price, discarding every other result on the page.
+    This mirrors its extraction with per-option tolerance.
+    """
+    from fast_flights.exceptions import FlightsNotFound
+    from fast_flights.model import (
+        Airline,
+        Alliance,
+        Airport,
+        CarbonEmission,
+        Flights,
+        JsMetadata,
+        SimpleDatetime,
+        SingleFlight,
+    )
+    from selectolax.lexbor import LexborHTMLParser
+
+    parser = LexborHTMLParser(html)
+    script = parser.css_first(r"script.ds\:1")
+    if script is None:
+        raise ValueError("fast-flights result payload not found")
+    js = script.text()
+    if "data:" not in js:
+        raise ValueError("fast-flights result payload not found")
+    data = js.split("data:", 1)[1].rsplit(",", 1)[0]
+    if data.endswith("errorHasStatus: true"):
+        raise FlightsNotFound("no flights found; received error")
+    payload = json.loads(data)
+
+    try:
+        alliances_data = payload[7][1][0] or []
+        airlines_data = payload[7][1][1] or []
+    except (IndexError, TypeError):
+        alliances_data, airlines_data = [], []
+    results = _ParsedFareResults()
+    results.metadata = JsMetadata(
+        alliances=[Alliance(code=code, name=name) for code, name in alliances_data],
+        airlines=[Airline(code=code, name=name) for code, name in airlines_data],
+    )
+
+    raw_items = payload[3][0]
+    if raw_items is None:
+        return results
+
+    skipped = 0
+    for item in raw_items:
+        try:
+            flight = item[0]
+            price_data = item[1][0]
+            if not price_data or len(price_data) < 2 or price_data[1] is None:
+                skipped += 1
+                continue
+            price = int(price_data[1])
+            segments = [
+                SingleFlight(
+                    from_airport=Airport(code=single[3], name=single[4]),
+                    to_airport=Airport(code=single[6], name=single[5]),
+                    departure=SimpleDatetime(
+                        date=tuple(single[20]),
+                        time=_expand_time(single[8]),
+                    ),
+                    arrival=SimpleDatetime(
+                        date=tuple(single[21]),
+                        time=_expand_time(single[10]),
+                    ),
+                    duration=single[11],
+                    plane_type=single[17],
+                )
+                for single in (flight[2] or [])
+            ]
+            if not segments:
+                skipped += 1
+                continue
+            extras = flight[22] or []
+            emission = extras[7] if len(extras) > 7 else 0
+            typical = extras[8] if len(extras) > 8 else 0
+            results.append(
+                Flights(
+                    type=str(flight[0] or ""),
+                    price=price,
+                    airlines=[str(name) for name in (flight[1] or [])],
+                    flights=segments,
+                    carbon=CarbonEmission(
+                        typical_on_route=int(typical or 0),
+                        emission=int(emission or 0),
+                    ),
+                )
+            )
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            skipped += 1
+            logger.debug("Skipping malformed fast-flights option: %s", exc)
+            continue
+    if skipped:
+        logger.info("Skipped %d incomplete fast-flights option(s)", skipped)
+    return results
+
+
 def _parse_time(value: tuple[int, int]) -> str:
     hour, minute = value
     return f"{int(hour):02d}:{int(minute):02d}"
@@ -283,9 +394,8 @@ def _fetch_fares_sync(
     language: str,
     options: _FetchOptions,
 ) -> _CachedFareResult:
-    from fast_flights import FlightQuery, Passengers, create_query, get_flights
+    from fast_flights import FlightQuery, Passengers, create_query, fetch_flights_html
     from fast_flights.exceptions import FlightsNotFound
-    from fast_flights.parser import parse
 
     infants_on_lap = min(payload.infants, payload.adults)
     infants_in_seat = max(0, payload.infants - infants_on_lap)
@@ -336,8 +446,10 @@ def _fetch_fares_sync(
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
-            raw_results = get_flights(query, proxy=options.proxy or None)
-            return _convert_results(raw_results, currency, options.max_results)
+            html = fetch_flights_html(query, proxy=options.proxy or None)
+            return _convert_results(
+                _parse_flights_html(html), currency, options.max_results
+            )
         except FlightsNotFound:
             return _CachedFareResult(itineraries=[], metadata=None)
         except Exception as exc:  # noqa: BLE001 - scraping failures must degrade cleanly
@@ -376,7 +488,7 @@ def _fetch_fares_sync(
             for fallback_url in options.fallback_urls:
                 try:
                     response = client.get(fallback_url, params=query.params())
-                    parsed = parse(response.text)
+                    parsed = _parse_flights_html(response.text)
                     return _convert_results(parsed, currency, options.max_results)
                 except FlightsNotFound:
                     return _CachedFareResult(itineraries=[], metadata=None)
@@ -422,7 +534,7 @@ def _fetch_fares_sync(
                         endpoint, headers=headers, timeout=options.reader_timeout_seconds
                     )
                     response.raise_for_status()
-                    parsed = parse(response.text)
+                    parsed = _parse_flights_html(response.text)
                     return _convert_results(parsed, currency, options.max_results)
                 except FlightsNotFound:
                     return _CachedFareResult(itineraries=[], metadata=None)

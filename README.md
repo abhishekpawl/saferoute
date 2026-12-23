@@ -297,8 +297,9 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_LANGUAGE` | No | Default locale for fare lookups, defaults to `en-US` |
 | `FAST_FLIGHTS_MAX_RESULTS` | No | Maximum live itineraries returned per search, defaults to `20` |
 | `FAST_FLIGHTS_PROXY` | No | Optional proxy URL passed to `fast-flights` when Google blocks the host's IP (for example on shared cloud hosts) |
-| `FAST_FLIGHTS_READER_ENABLED` | No | If the direct scrape and alternate host are blocked, fetch the public Google Flights page HTML via a reader endpoint, defaults to `true` |
-| `FAST_FLIGHTS_READER_URL` | No | Reader endpoint prefix, defaults to `https://r.jina.ai/` (Jina Reader). Point to your own compatible reader to avoid a third party |
+| `FAST_FLIGHTS_FALLBACK_URLS` | No | Comma-separated alternate Google Flights base URLs tried with the browser-impersonating client if the direct scrape fails (for example `https://www.google.co.in/travel/flights`). Empty (default) disables this fallback |
+| `FAST_FLIGHTS_READER_ENABLED` | No | Enables the reader fallback when `FAST_FLIGHTS_READER_URL` is set, defaults to `true` |
+| `FAST_FLIGHTS_READER_URL` | No | Reader endpoint used to fetch the public Google Flights page HTML when direct scraping is blocked. Empty (default) disables the reader fallback. Either a prefix that accepts the target URL appended to it (for example `https://r.jina.ai/`) or a template containing `{url}` |
 | `FAST_FLIGHTS_READER_API_KEY` | No | Optional bearer token for the configured reader endpoint |
 | `FAST_FLIGHTS_READER_TIMEOUT_SECONDS` | No | Timeout for the reader fallback request, defaults to `12` |
 
@@ -385,7 +386,7 @@ The backend is mounted under `/api/v1`.
 - Live fare lookups are best-effort: results are cached briefly in memory (`FAST_FLIGHTS_CACHE_SECONDS`) and rate-limited per IP. When the lookup fails, times out, or finds no matches, the API still returns provider links with a plain-language message. Train and bus modes remain provider links only.
 - It is structured to support official provider APIs or MCP-based adapters later.
 - Air mode also includes debounced airport autocomplete from a bundled subset of the public-domain [OurAirports](https://ourairports.com/data/) dataset (scheduled-service airports with IATA codes). Refresh it with `backend/.venv/bin/python backend/scripts/build_airports_data.py`.
-- `fast-flights` is an unofficial scraper of Google Flights, not an official partner API. Treat live fares as best-effort and keep provider links as the fallback. Google may block shared cloud/data-center IPs; the API retries with an alternate host and then falls back to a reader fetch of the public Google Flights search URL (`FAST_FLIGHTS_READER_URL`, Jina Reader by default). That fallback sends only the public fare query (airports, dates, passengers, filters) to the reader — no user identity or tokens. Disable it with `FAST_FLIGHTS_READER_ENABLED=false`, point it at your own reader, or set `FAST_FLIGHTS_PROXY` to avoid the third-party fallback.
+- `fast-flights` is an unofficial scraper of Google Flights, not an official partner API. Treat live fares as best-effort and keep provider links as the fallback. Google may block shared cloud/data-center IPs; all workarounds are configuration-driven and disabled by default. Set `FAST_FLIGHTS_PROXY` to a proxy URL, `FAST_FLIGHTS_FALLBACK_URLS` to one or more alternate Google Flights base URLs, and/or `FAST_FLIGHTS_READER_URL` to a reader endpoint that returns the public Google Flights page HTML (`FAST_FLIGHTS_READER_API_KEY` for a bearer token). The reader receives only the public fare query (airports, dates, passengers, filters) — no user identity or tokens. Disable the reader with `FAST_FLIGHTS_READER_ENABLED=false` or by leaving `FAST_FLIGHTS_READER_URL` empty. If nothing is configured and the direct scrape is blocked, the API returns provider links.
 - Multi-city live parsing depends on `fast-flights` support; when Google returns an unsupported multi-city layout, the API falls back to provider links with a plain-language message.
 
 ### Rate Limiting

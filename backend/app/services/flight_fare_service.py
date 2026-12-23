@@ -46,6 +46,7 @@ class _CachedFareResult:
 class _FetchOptions:
     max_results: int
     proxy: str | None
+    fallback_urls: tuple[str, ...]
     reader_enabled: bool
     reader_url: str
     reader_api_key: str | None
@@ -351,37 +352,46 @@ def _fetch_fares_sync(
                 time.sleep(0.5)
 
     # Google sometimes serves verification/challenge pages to shared cloud IPs.
-    # Try an alternate Google country host with the same browser-impersonating
-    # client before falling back to an external HTML reader.
-    try:
-        from primp import Client
+    # Try any configured fallback endpoints with the same browser-impersonating
+    # client before falling back to a configured HTML reader.
+    if options.fallback_urls:
+        try:
+            from primp import Client
 
-        client = Client(
-            impersonate="chrome_145",
-            impersonate_os="macos",
-            referer=True,
-            proxy=options.proxy or None,
-            cookie_store=True,
-        )
-        response = client.get(
-            "https://www.google.co.in/travel/flights", params=query.params()
-        )
-        parsed = parse(response.text)
-        return _convert_results(parsed, currency, options.max_results)
-    except FlightsNotFound:
-        return _CachedFareResult(itineraries=[], metadata=None)
-    except Exception as exc:  # noqa: BLE001 - fallback fetch is best-effort
-        last_error = exc
-        logger.warning(
-            "Flight fare alternate-host fallback failed: %s: %s",
-            type(exc).__name__,
-            exc,
-        )
+            client = Client(
+                impersonate="chrome_145",
+                impersonate_os="macos",
+                referer=True,
+                proxy=options.proxy or None,
+                cookie_store=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - configured fallback is best-effort
+            last_error = exc
+            logger.warning(
+                "Flight fare configured fallback client failed: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+        else:
+            for fallback_url in options.fallback_urls:
+                try:
+                    response = client.get(fallback_url, params=query.params())
+                    parsed = parse(response.text)
+                    return _convert_results(parsed, currency, options.max_results)
+                except FlightsNotFound:
+                    return _CachedFareResult(itineraries=[], metadata=None)
+                except Exception as exc:  # noqa: BLE001 - fallback fetch is best-effort
+                    last_error = exc
+                    logger.warning(
+                        "Flight fare configured fallback URL failed: %s: %s",
+                        type(exc).__name__,
+                        exc,
+                    )
 
     if options.reader_enabled and options.reader_url.strip():
         try:
             import requests
-            from urllib.parse import urlencode
+            from urllib.parse import quote, urlencode
 
             target_url = "https://www.google.com/travel/flights?" + urlencode(
                 query.params()
@@ -392,7 +402,12 @@ def _fetch_fares_sync(
             }
             if options.reader_api_key:
                 headers["Authorization"] = f"Bearer {options.reader_api_key}"
-            endpoint = f"{options.reader_url.rstrip('/')}/{target_url}"
+            if "{url}" in options.reader_url:
+                endpoint = options.reader_url.replace(
+                    "{url}", quote(target_url, safe="")
+                )
+            else:
+                endpoint = f"{options.reader_url.rstrip('/')}/{target_url}"
             response = requests.get(
                 endpoint, headers=headers, timeout=options.reader_timeout_seconds
             )
@@ -481,6 +496,7 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
             options = _FetchOptions(
                 max_results=settings.fast_flights_max_results,
                 proxy=settings.fast_flights_proxy,
+                fallback_urls=tuple(settings.fast_flights_fallback_urls),
                 reader_enabled=settings.fast_flights_reader_enabled,
                 reader_url=settings.fast_flights_reader_url,
                 reader_api_key=settings.fast_flights_reader_api_key,

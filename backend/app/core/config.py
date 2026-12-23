@@ -62,16 +62,25 @@ class Settings(BaseSettings):
         default=20, ge=1, le=50, alias="FAST_FLIGHTS_MAX_RESULTS"
     )
     fast_flights_proxy: str | None = Field(default=None, alias="FAST_FLIGHTS_PROXY")
-    fast_flights_reader_enabled: bool = Field(default=True, alias="FAST_FLIGHTS_READER_ENABLED")
-    fast_flights_reader_url: str = Field(
-        default="https://r.jina.ai/", alias="FAST_FLIGHTS_READER_URL"
+    fast_flights_fallback_urls_raw: str = Field(
+        default="", alias="FAST_FLIGHTS_FALLBACK_URLS"
     )
+    fast_flights_reader_enabled: bool = Field(default=True, alias="FAST_FLIGHTS_READER_ENABLED")
+    fast_flights_reader_url: str = Field(default="", alias="FAST_FLIGHTS_READER_URL")
     fast_flights_reader_api_key: str | None = Field(
         default=None, alias="FAST_FLIGHTS_READER_API_KEY"
     )
     fast_flights_reader_timeout_seconds: float = Field(
         default=12.0, ge=1, le=30, alias="FAST_FLIGHTS_READER_TIMEOUT_SECONDS"
     )
+
+    @property
+    def fast_flights_fallback_urls(self) -> list[str]:
+        return [
+            url.strip()
+            for url in self.fast_flights_fallback_urls_raw.split(",")
+            if url.strip()
+        ]
 
     @property
     def cors_origins(self) -> list[str]:

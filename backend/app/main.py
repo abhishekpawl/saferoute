@@ -1,3 +1,5 @@
+import logging
+import os
 from contextlib import asynccontextmanager
 
 import certifi
@@ -9,6 +11,19 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.rate_limit_middleware import IPRateLimitMiddleware
 from app.db.session import create_database
+
+
+def _configure_logging() -> None:
+    level_name = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+    level = getattr(logging, level_name, logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger().setLevel(level)
+
+
+_configure_logging()
 
 
 @asynccontextmanager

@@ -296,7 +296,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_CURRENCY` | No | Default fare currency when the request does not send one, defaults to `INR` |
 | `FAST_FLIGHTS_LANGUAGE` | No | Default locale for fare lookups, defaults to `en-US` |
 | `FAST_FLIGHTS_MAX_RESULTS` | No | Maximum live itineraries returned per search, defaults to `20` |
-| `FAST_FLIGHTS_PROXY` | No | Optional proxy URL passed to `fast-flights` when Google blocks the host's IP (for example on shared cloud hosts) |
+| `FAST_FLIGHTS_PROXY` | No | Optional proxy URL passed to `fast-flights` when Google blocks the host's IP (for example on shared cloud hosts), such as `http://user:pass@host:8080`. Invalid or blank values are ignored with a warning |
 | `FAST_FLIGHTS_FALLBACK_URLS` | No | Comma-separated alternate Google Flights base URLs tried with the browser-impersonating client if the direct scrape fails (for example `https://www.google.co.in/travel/flights`). Empty (default) disables this fallback |
 | `FAST_FLIGHTS_READER_ENABLED` | No | Enables the reader fallback when `FAST_FLIGHTS_READER_URL` is set, defaults to `true` |
 | `FAST_FLIGHTS_READER_URL` | No | Reader endpoint used to fetch the public Google Flights page HTML when direct scraping is blocked. Empty (default) disables the reader fallback. Either a prefix that accepts the target URL appended to it (for example `https://r.jina.ai/`) or a template containing `{url}` |

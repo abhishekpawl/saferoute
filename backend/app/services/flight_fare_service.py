@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import quote, urlencode, urlsplit
 
 from app.core.config import get_settings
 from app.schemas.ticket import (
@@ -391,7 +392,6 @@ def _fetch_fares_sync(
     if options.reader_enabled and options.reader_url.strip():
         try:
             import requests
-            from urllib.parse import quote, urlencode
 
             target_url = "https://www.google.com/travel/flights?" + urlencode(
                 query.params()
@@ -427,6 +427,33 @@ def _fetch_fares_sync(
     if last_error is not None:
         raise last_error
     return _CachedFareResult(itineraries=[], metadata=None)
+
+
+_PROXY_SCHEMES = {"http", "https", "socks4", "socks5", "socks5h"}
+
+
+def _normalize_proxy(proxy: str | None) -> str | None:
+    if proxy is None:
+        return None
+    raw = proxy.strip()
+    if not raw:
+        return None
+    candidate = raw if "://" in raw else f"http://{raw}"
+    try:
+        parsed = urlsplit(candidate)
+        if parsed.scheme.lower() not in _PROXY_SCHEMES:
+            raise ValueError("unsupported proxy scheme")
+        if not parsed.hostname:
+            raise ValueError("missing proxy host")
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            raise ValueError("invalid proxy port")
+    except ValueError:
+        logger.warning(
+            "Ignoring invalid FAST_FLIGHTS_PROXY configuration; "
+            "expected a URL like http://user:pass@host:port"
+        )
+        return None
+    return candidate
 
 
 def _failure_reason(exc: Exception) -> str:
@@ -495,7 +522,7 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
         try:
             options = _FetchOptions(
                 max_results=settings.fast_flights_max_results,
-                proxy=settings.fast_flights_proxy,
+                proxy=_normalize_proxy(settings.fast_flights_proxy),
                 fallback_urls=tuple(settings.fast_flights_fallback_urls),
                 reader_enabled=settings.fast_flights_reader_enabled,
                 reader_url=settings.fast_flights_reader_url,

@@ -389,6 +389,10 @@ def _fetch_fares_sync(
                     )
 
     reader_url = options.reader_url.strip()
+    if not (options.reader_enabled and reader_url):
+        logger.warning(
+            "Flight fare reader fallback is not configured or is disabled"
+        )
     if options.reader_enabled and reader_url:
         import requests
 

@@ -40,7 +40,6 @@ class _ResolvedLeg:
 class _CachedFareResult:
     itineraries: list[TicketFlightItineraryOut]
     metadata: TicketFlightMetadataOut | None
-    unavailable: bool = False
 
 
 @dataclass(frozen=True)
@@ -154,12 +153,11 @@ def _cache_get(key: str) -> _CachedFareResult | None:
         return value
 
 
-def _cache_set(key: str, value: _CachedFareResult, ttl_seconds: int | None = None) -> None:
+def _cache_set(key: str, value: _CachedFareResult) -> None:
     settings = get_settings()
-    ttl = settings.fast_flights_cache_seconds if ttl_seconds is None else ttl_seconds
-    if ttl <= 0:
+    if settings.fast_flights_cache_seconds <= 0:
         return
-    expires_at = time.monotonic() + ttl
+    expires_at = time.monotonic() + settings.fast_flights_cache_seconds
     with _cache_lock:
         now = time.monotonic()
         for stale_key in [k for k, (expiry, _) in _cache.items() if expiry <= now]:
@@ -389,40 +387,51 @@ def _fetch_fares_sync(
                         exc,
                     )
 
-    if options.reader_enabled and options.reader_url.strip():
-        try:
-            import requests
+    reader_url = options.reader_url.strip()
+    if options.reader_enabled and reader_url:
+        import requests
 
-            target_url = "https://www.google.com/travel/flights?" + urlencode(
-                query.params()
-            )
-            headers = {
-                "Accept": "text/html,application/xhtml+xml",
-                "X-Return-Format": "html",
-            }
-            if options.reader_api_key:
-                headers["Authorization"] = f"Bearer {options.reader_api_key}"
-            if "{url}" in options.reader_url:
-                endpoint = options.reader_url.replace(
-                    "{url}", quote(target_url, safe="")
+        target_url = "https://www.google.com/travel/flights?" + urlencode(
+            query.params()
+        )
+        headers = {
+            "Accept": "text/html,application/xhtml+xml",
+            "X-Return-Format": "html",
+        }
+        if options.reader_api_key:
+            headers["Authorization"] = f"Bearer {options.reader_api_key.strip()}"
+        if "{url}" in reader_url:
+            endpoint = reader_url.replace("{url}", quote(target_url, safe=""))
+        else:
+            endpoint = f"{reader_url.rstrip('/')}/{target_url}"
+
+        for reader_attempt in range(2):
+            try:
+                response = requests.get(
+                    endpoint, headers=headers, timeout=options.reader_timeout_seconds
                 )
-            else:
-                endpoint = f"{options.reader_url.rstrip('/')}/{target_url}"
-            response = requests.get(
-                endpoint, headers=headers, timeout=options.reader_timeout_seconds
-            )
-            response.raise_for_status()
-            parsed = parse(response.text)
-            return _convert_results(parsed, currency, options.max_results)
-        except FlightsNotFound:
-            return _CachedFareResult(itineraries=[], metadata=None)
-        except Exception as exc:  # noqa: BLE001 - reader fallback is best-effort
-            last_error = exc
-            logger.warning(
-                "Flight fare reader fallback failed: %s: %s",
-                type(exc).__name__,
-                exc,
-            )
+                response.raise_for_status()
+                parsed = parse(response.text)
+                return _convert_results(parsed, currency, options.max_results)
+            except FlightsNotFound:
+                return _CachedFareResult(itineraries=[], metadata=None)
+            except requests.Timeout as exc:
+                last_error = exc
+                logger.warning(
+                    "Flight fare reader fallback timed out after %ss",
+                    options.reader_timeout_seconds,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 - reader fallback is best-effort
+                last_error = exc
+                logger.warning(
+                    "Flight fare reader fallback attempt %s failed: %s: %s",
+                    reader_attempt + 1,
+                    type(exc).__name__,
+                    exc,
+                )
+                if reader_attempt == 0:
+                    time.sleep(0.5)
 
     if last_error is not None:
         raise last_error
@@ -544,24 +553,15 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
             _cache_set(key, cached)
         except asyncio.TimeoutError as exc:
             logger.warning("Flight fare lookup timed out after %ss", settings.fast_flights_timeout_seconds)
-            failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
-            _cache_set(key, failure, ttl_seconds=60)
             return _unavailable(currency, trip_type, _failure_reason(exc))
         except ImportError as exc:
             logger.warning("fast-flights dependency is unavailable: %s", exc)
-            failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
-            _cache_set(key, failure, ttl_seconds=60)
             return _unavailable(currency, trip_type, _failure_reason(exc))
         except Exception as exc:  # noqa: BLE001 - upstream page/scraper errors are expected
             logger.warning(
                 "Flight fare lookup failed: %s: %s", type(exc).__name__, exc
             )
-            failure = _CachedFareResult(itineraries=[], metadata=None, unavailable=True)
-            _cache_set(key, failure, ttl_seconds=60)
             return _unavailable(currency, trip_type, _failure_reason(exc))
-
-    if cached.unavailable:
-        return _unavailable(currency, trip_type)
 
     if not cached.itineraries:
         return FlightFareSearchResult(

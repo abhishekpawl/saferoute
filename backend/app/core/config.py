@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     )
     fast_flights_enabled: bool = Field(default=True, alias="FAST_FLIGHTS_ENABLED")
     fast_flights_timeout_seconds: float = Field(
-        default=20.0, ge=1, le=60, alias="FAST_FLIGHTS_TIMEOUT_SECONDS"
+        default=25.0, ge=1, le=60, alias="FAST_FLIGHTS_TIMEOUT_SECONDS"
     )
     fast_flights_cache_seconds: int = Field(
         default=300, ge=0, le=3600, alias="FAST_FLIGHTS_CACHE_SECONDS"
@@ -71,7 +71,7 @@ class Settings(BaseSettings):
         default=None, alias="FAST_FLIGHTS_READER_API_KEY"
     )
     fast_flights_reader_timeout_seconds: float = Field(
-        default=12.0, ge=1, le=30, alias="FAST_FLIGHTS_READER_TIMEOUT_SECONDS"
+        default=15.0, ge=1, le=30, alias="FAST_FLIGHTS_READER_TIMEOUT_SECONDS"
     )
 
     @property

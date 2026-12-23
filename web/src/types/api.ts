@@ -62,6 +62,7 @@ export type RealtimeEvent = {
 
 export type TicketMode = "AIR" | "TRAIN" | "BUS";
 export type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+export type TripType = "ONE_WAY" | "ROUND_TRIP" | "MULTI_CITY";
 
 export type AirportSuggestion = {
   iata: string;
@@ -72,16 +73,42 @@ export type AirportSuggestion = {
   country_name: string;
 };
 
+export type TicketFlightLegPayload = {
+  origin: string;
+  destination: string;
+  departure_date: string;
+};
+
 export type TicketSearchPayload = {
   mode: TicketMode;
   origin: string;
   destination: string;
   departure_date: string;
   return_date?: string | null;
+  trip_type?: TripType | null;
+  legs?: TicketFlightLegPayload[] | null;
   adults: number;
   children: number;
   infants: number;
   cabin_class?: CabinClass | null;
+  currency?: string | null;
+  language?: string | null;
+  max_stops?: number | null;
+  airlines?: string[] | null;
+  earliest_departure_hour?: number | null;
+  latest_departure_hour?: number | null;
+  earliest_arrival_hour?: number | null;
+  latest_arrival_hour?: number | null;
+  max_duration_minutes?: number | null;
+  connecting_airports?: string[] | null;
+  min_layover_minutes?: number | null;
+  max_layover_minutes?: number | null;
+  less_emissions_only?: boolean;
+  max_price?: number | null;
+  carry_on_bags?: number;
+  checked_bags?: number;
+  hide_separate_and_self_transfer?: boolean;
+  exclude_basic_economy?: boolean;
 };
 
 export type TicketProviderResult = {
@@ -98,13 +125,63 @@ export type TicketProviderResult = {
   notes: string[];
 };
 
+export type TicketFlightSegment = {
+  from_airport_code: string;
+  from_airport_name: string;
+  to_airport_code: string;
+  to_airport_name: string;
+  departure_date: string;
+  departure_time: string;
+  arrival_date: string;
+  arrival_time: string;
+  duration_minutes: number;
+  plane_type: string;
+};
+
+export type TicketCarbonEmission = {
+  emission_grams: number;
+  typical_on_route_grams: number;
+};
+
+export type TicketFlightItinerary = {
+  result_type: string;
+  price: number;
+  currency: string;
+  airlines: string[];
+  airline_codes: string[];
+  segments: TicketFlightSegment[];
+  stops: number;
+  total_duration_minutes: number;
+  carbon: TicketCarbonEmission;
+};
+
+export type TicketAirlineMetadata = {
+  code: string;
+  name: string;
+};
+
+export type TicketAllianceMetadata = {
+  code: string;
+  name: string;
+};
+
+export type TicketFlightMetadata = {
+  airlines: TicketAirlineMetadata[];
+  alliances: TicketAllianceMetadata[];
+};
+
 export type TicketSearchResponse = {
   mode: TicketMode;
   origin: string;
   destination: string;
   departure_date: string;
   return_date?: string | null;
+  trip_type?: TripType | null;
   live_prices_available: boolean;
+  flight_results?: TicketFlightItinerary[];
+  flight_metadata?: TicketFlightMetadata | null;
+  currency?: string | null;
+  flight_search_status?: string;
   providers: TicketProviderResult[];
   message: string;
 };

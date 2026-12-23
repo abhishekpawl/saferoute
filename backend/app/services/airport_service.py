@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Iterable
 
 from app.schemas.ticket import AirportOut
 
@@ -198,3 +199,31 @@ def search_airports(query: str, limit: int = 8) -> list[AirportOut]:
         )
         for _, record in matches[:limit]
     ]
+
+
+@lru_cache(maxsize=1)
+def _iata_codes() -> frozenset[str]:
+    return frozenset(record.iata for record in _load_airports() if record.iata)
+
+
+def _known_iata(value: str, codes: Iterable[str] | None = None) -> str | None:
+    code = value.strip().upper()
+    known = _iata_codes() if codes is None else codes
+    return code if code in known else None
+
+
+def resolve_airport_iata(value: str) -> str | None:
+    """Resolve a typed airport code, autocomplete value, city, or name to IATA."""
+    raw = value.strip()
+    if not raw:
+        return None
+    if len(raw) == 3 and raw.isalpha():
+        return _known_iata(raw) or raw.upper()
+    if len(raw) > 3 and raw[:3].isalpha() and raw[3] in " -–—(/,:":
+        known = _known_iata(raw[:3])
+        if known:
+            return known
+    results = search_airports(raw, limit=1)
+    if results:
+        return results[0].iata or None
+    return None

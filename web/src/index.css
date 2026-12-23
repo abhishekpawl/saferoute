@@ -1038,6 +1038,283 @@ textarea {
   font-size: 12px;
 }
 
+.multi-city-legs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.multi-city-leg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.46);
+}
+
+.multi-city-leg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filters-panel {
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.46);
+}
+
+.filters-panel > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.filters-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.filters-panel > summary::after {
+  content: "+";
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.filters-panel[open] > summary::after {
+  content: "−";
+}
+
+.filters-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.filter-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.filter-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #3f3f46;
+  cursor: pointer;
+}
+
+.filter-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.results-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fare-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fare-card {
+  gap: 12px;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.fare-card:hover {
+  box-shadow: 0 26px 54px -30px rgba(24, 24, 27, 0.3),
+    0 6px 16px -10px rgba(24, 24, 27, 0.1);
+  transform: translateY(-1px);
+}
+
+.fare-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fare-header-main {
+  min-width: 0;
+}
+
+.fare-airlines {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.fare-price {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  background: var(--inset-fill);
+  border-radius: 999px;
+  padding: 5px 11px;
+}
+
+.fare-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fare-connection {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin: 0 0 6px 2px;
+}
+
+.fare-segment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--inset-fill);
+}
+
+.fare-point {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.fare-time {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.fare-code {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3f3f46;
+  letter-spacing: 0.04em;
+}
+
+.fare-airport {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fare-date {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fare-point-end {
+  text-align: right;
+}
+
+.fare-leg-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  min-width: 64px;
+}
+
+.fare-plane {
+  max-width: 110px;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.fare-carbon {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fare-legend {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fare-legend > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.fare-legend-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.fare-legend-body strong {
+  color: #3f3f46;
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .fare-segment {
+    grid-template-columns: 1fr;
+  }
+
+  .fare-point-end {
+    text-align: left;
+  }
+
+  .fare-leg-meta {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .fare-plane {
+    max-width: none;
+  }
+}
+
 /* ---------- Planner ---------- */
 
 .planner-screen {

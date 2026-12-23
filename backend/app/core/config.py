@@ -43,6 +43,24 @@ class Settings(BaseSettings):
     rate_limit_auth_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_AUTH_WINDOW_SECONDS")
     rate_limit_planner_per_ip: int = Field(default=10, ge=1, alias="RATE_LIMIT_PLANNER_PER_IP")
     rate_limit_planner_window_seconds: int = Field(default=600, ge=1, alias="RATE_LIMIT_PLANNER_WINDOW_SECONDS")
+    rate_limit_ticket_search_per_ip: int = Field(
+        default=20, ge=1, alias="RATE_LIMIT_TICKET_SEARCH_PER_IP"
+    )
+    rate_limit_ticket_search_window_seconds: int = Field(
+        default=600, ge=1, alias="RATE_LIMIT_TICKET_SEARCH_WINDOW_SECONDS"
+    )
+    fast_flights_enabled: bool = Field(default=True, alias="FAST_FLIGHTS_ENABLED")
+    fast_flights_timeout_seconds: float = Field(
+        default=20.0, ge=1, le=60, alias="FAST_FLIGHTS_TIMEOUT_SECONDS"
+    )
+    fast_flights_cache_seconds: int = Field(
+        default=300, ge=0, le=3600, alias="FAST_FLIGHTS_CACHE_SECONDS"
+    )
+    fast_flights_currency: str = Field(default="INR", alias="FAST_FLIGHTS_CURRENCY")
+    fast_flights_language: str = Field(default="en-US", alias="FAST_FLIGHTS_LANGUAGE")
+    fast_flights_max_results: int = Field(
+        default=20, ge=1, le=50, alias="FAST_FLIGHTS_MAX_RESULTS"
+    )
 
     @property
     def cors_origins(self) -> list[str]:

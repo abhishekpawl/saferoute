@@ -163,13 +163,8 @@ export function SafetyScreen() {
       });
       setLastSos(data);
       setSosStatus(`SOS sent. Alert dispatched to ${data.notified_guardians} nearby guardians.`);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : null;
-      setSosError(
-        `SOS failed. Confirm the backend, Redis, and your location permission are available.${
-          detail ? ` (${detail})` : ""
-        }`
-      );
+    } catch {
+      setSosError("SOS failed. Check your connection and location permission, then try again.");
     } finally {
       setSosBusy(false);
     }
@@ -180,10 +175,6 @@ export function SafetyScreen() {
       <section className="hero hero-ink">
         <p className="hero-eyebrow">Realtime safety</p>
         <h1 className="hero-title">Stay visible. Escalate instantly.</h1>
-        <p className="hero-subtitle">
-          Live tracking uses Redis-backed location updates and the WebSocket channel keeps SOS
-          acknowledgements fast.
-        </p>
       </section>
 
       <div className="safety-grid">

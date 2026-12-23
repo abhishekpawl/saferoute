@@ -43,6 +43,16 @@ class _CachedFareResult:
 
 
 @dataclass(frozen=True)
+class _FetchOptions:
+    max_results: int
+    proxy: str | None
+    reader_enabled: bool
+    reader_url: str
+    reader_api_key: str | None
+    reader_timeout_seconds: float
+
+
+@dataclass(frozen=True)
 class FlightFareSearchResult:
     itinerary: list[TicketFlightItineraryOut]
     metadata: TicketFlightMetadataOut | None
@@ -270,11 +280,11 @@ def _fetch_fares_sync(
     trip_type: str,
     currency: str,
     language: str,
-    max_results: int,
-    proxy: str | None = None,
+    options: _FetchOptions,
 ) -> _CachedFareResult:
     from fast_flights import FlightQuery, Passengers, create_query, get_flights
     from fast_flights.exceptions import FlightsNotFound
+    from fast_flights.parser import parse
 
     infants_on_lap = min(payload.infants, payload.adults)
     infants_in_seat = max(0, payload.infants - infants_on_lap)
@@ -321,12 +331,12 @@ def _fetch_fares_sync(
         exclude_basic_economy=payload.exclude_basic_economy,
     )
 
-    attempts = 3
+    attempts = 2
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
-            raw_results = get_flights(query, proxy=proxy or None)
-            return _convert_results(raw_results, currency, max_results)
+            raw_results = get_flights(query, proxy=options.proxy or None)
+            return _convert_results(raw_results, currency, options.max_results)
         except FlightsNotFound:
             return _CachedFareResult(itineraries=[], metadata=None)
         except Exception as exc:  # noqa: BLE001 - scraping failures must degrade cleanly
@@ -338,7 +348,67 @@ def _fetch_fares_sync(
                 exc,
             )
             if attempt + 1 < attempts:
-                time.sleep(0.5 * (attempt + 1))
+                time.sleep(0.5)
+
+    # Google sometimes serves verification/challenge pages to shared cloud IPs.
+    # Try an alternate Google country host with the same browser-impersonating
+    # client before falling back to an external HTML reader.
+    try:
+        from primp import Client
+
+        client = Client(
+            impersonate="chrome_145",
+            impersonate_os="macos",
+            referer=True,
+            proxy=options.proxy or None,
+            cookie_store=True,
+        )
+        response = client.get(
+            "https://www.google.co.in/travel/flights", params=query.params()
+        )
+        parsed = parse(response.text)
+        return _convert_results(parsed, currency, options.max_results)
+    except FlightsNotFound:
+        return _CachedFareResult(itineraries=[], metadata=None)
+    except Exception as exc:  # noqa: BLE001 - fallback fetch is best-effort
+        last_error = exc
+        logger.warning(
+            "Flight fare alternate-host fallback failed: %s: %s",
+            type(exc).__name__,
+            exc,
+        )
+
+    if options.reader_enabled and options.reader_url.strip():
+        try:
+            import requests
+            from urllib.parse import urlencode
+
+            target_url = "https://www.google.com/travel/flights?" + urlencode(
+                query.params()
+            )
+            headers = {
+                "Accept": "text/html,application/xhtml+xml",
+                "X-Return-Format": "html",
+            }
+            if options.reader_api_key:
+                headers["Authorization"] = f"Bearer {options.reader_api_key}"
+            endpoint = f"{options.reader_url.rstrip('/')}/{target_url}"
+            response = requests.get(
+                endpoint, headers=headers, timeout=options.reader_timeout_seconds
+            )
+            response.raise_for_status()
+            parsed = parse(response.text)
+            return _convert_results(parsed, currency, options.max_results)
+        except FlightsNotFound:
+            return _CachedFareResult(itineraries=[], metadata=None)
+        except Exception as exc:  # noqa: BLE001 - reader fallback is best-effort
+            last_error = exc
+            logger.warning(
+                "Flight fare reader fallback failed: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+
     if last_error is not None:
         raise last_error
     return _CachedFareResult(itineraries=[], metadata=None)
@@ -408,6 +478,14 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
     cached = _cache_get(key)
     if cached is None:
         try:
+            options = _FetchOptions(
+                max_results=settings.fast_flights_max_results,
+                proxy=settings.fast_flights_proxy,
+                reader_enabled=settings.fast_flights_reader_enabled,
+                reader_url=settings.fast_flights_reader_url,
+                reader_api_key=settings.fast_flights_reader_api_key,
+                reader_timeout_seconds=settings.fast_flights_reader_timeout_seconds,
+            )
             cached = await asyncio.wait_for(
                 asyncio.to_thread(
                     _fetch_fares_sync,
@@ -416,8 +494,7 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
                     trip_type,
                     currency,
                     language,
-                    settings.fast_flights_max_results,
-                    settings.fast_flights_proxy,
+                    options,
                 ),
                 timeout=settings.fast_flights_timeout_seconds,
             )

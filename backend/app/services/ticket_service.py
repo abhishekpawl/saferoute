@@ -77,7 +77,7 @@ def _note_lines(provider_name: str, mode: str) -> list[str]:
     mode_label = _mode_label(mode)
     return [
         f"Opens {provider_name}'s {mode_label} search experience.",
-        "Live fares will appear here once an official provider API or MCP integration is connected.",
+        "Complete your booking on the provider site.",
     ]
 
 

@@ -466,6 +466,7 @@ export function TicketSearchScreen() {
   const [flightMetadata, setFlightMetadata] = useState<TicketFlightMetadata | null>(null);
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<"success" | "warning">("warning");
   const [error, setError] = useState<string | null>(null);
 
   const passengerSummary = useMemo(() => {
@@ -613,6 +614,9 @@ export function TicketSearchScreen() {
       setFlightResults(data.flight_results ?? []);
       setFlightMetadata(data.flight_metadata ?? null);
       setResults(data.providers ?? []);
+      setStatusTone(
+        mode === "AIR" && data.flight_search_status === "ok" ? "success" : "warning"
+      );
       setStatusMessage(data.message || null);
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 422) {
@@ -633,6 +637,7 @@ export function TicketSearchScreen() {
           cabinClass
         )
       );
+      setStatusTone("warning");
       setStatusMessage(
         requestError instanceof ApiError && requestError.status === 429
           ? requestError.message
@@ -1093,8 +1098,21 @@ export function TicketSearchScreen() {
       </form>
 
       {statusMessage ? (
-        <div className="info-card">
-          <p>{statusMessage}</p>
+        <div
+          className={`info-card${statusTone === "success" ? " info-card-success" : ""}`}
+        >
+          <p>
+            {statusMessage}
+            {statusTone === "success" ? (
+              <span
+                className="info-card-warning-mark"
+                title="Prices can change quickly and may not include every fee."
+                aria-label="Prices can change quickly and may not include every fee."
+              >
+                ⚠
+              </span>
+            ) : null}
+          </p>
         </div>
       ) : null}
 

@@ -271,6 +271,7 @@ def _fetch_fares_sync(
     currency: str,
     language: str,
     max_results: int,
+    proxy: str | None = None,
 ) -> _CachedFareResult:
     from fast_flights import FlightQuery, Passengers, create_query, get_flights
     from fast_flights.exceptions import FlightsNotFound
@@ -324,7 +325,7 @@ def _fetch_fares_sync(
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
-            raw_results = get_flights(query)
+            raw_results = get_flights(query, proxy=proxy or None)
             return _convert_results(raw_results, currency, max_results)
         except FlightsNotFound:
             return _CachedFareResult(itineraries=[], metadata=None)
@@ -416,6 +417,7 @@ async def search_flight_fares(payload: TicketSearchIn) -> FlightFareSearchResult
                     currency,
                     language,
                     settings.fast_flights_max_results,
+                    settings.fast_flights_proxy,
                 ),
                 timeout=settings.fast_flights_timeout_seconds,
             )

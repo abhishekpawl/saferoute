@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     fast_flights_max_results: int = Field(
         default=20, ge=1, le=50, alias="FAST_FLIGHTS_MAX_RESULTS"
     )
+    fast_flights_proxy: str | None = Field(default=None, alias="FAST_FLIGHTS_PROXY")
 
     @property
     def cors_origins(self) -> list[str]:

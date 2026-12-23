@@ -296,6 +296,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_CURRENCY` | No | Default fare currency when the request does not send one, defaults to `INR` |
 | `FAST_FLIGHTS_LANGUAGE` | No | Default locale for fare lookups, defaults to `en-US` |
 | `FAST_FLIGHTS_MAX_RESULTS` | No | Maximum live itineraries returned per search, defaults to `20` |
+| `FAST_FLIGHTS_PROXY` | No | Optional proxy URL passed to `fast-flights` when Google blocks the host's IP (for example on shared cloud hosts) |
 
 ### Mobile
 
@@ -380,7 +381,7 @@ The backend is mounted under `/api/v1`.
 - Live fare lookups are best-effort: results are cached briefly in memory (`FAST_FLIGHTS_CACHE_SECONDS`) and rate-limited per IP. When the lookup fails, times out, or finds no matches, the API still returns provider links with a plain-language message. Train and bus modes remain provider links only.
 - It is structured to support official provider APIs or MCP-based adapters later.
 - Air mode also includes debounced airport autocomplete from a bundled subset of the public-domain [OurAirports](https://ourairports.com/data/) dataset (scheduled-service airports with IATA codes). Refresh it with `backend/.venv/bin/python backend/scripts/build_airports_data.py`.
-- `fast-flights` is an unofficial scraper of Google Flights, not an official partner API. Treat live fares as best-effort and keep provider links as the fallback.
+- `fast-flights` is an unofficial scraper of Google Flights, not an official partner API. Treat live fares as best-effort and keep provider links as the fallback. Google may block shared cloud/data-center IPs; if that happens on your host, set `FAST_FLIGHTS_PROXY` to a proxy URL or rely on the provider-link fallback.
 
 ### Rate Limiting
 

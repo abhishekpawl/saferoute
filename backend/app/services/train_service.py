@@ -5,6 +5,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
 
 from app.core.config import get_settings
 from app.schemas.ticket import TicketSearchIn, TicketTrainResultOut
@@ -188,16 +189,41 @@ def _convert_trains(
     return results[:max_results]
 
 
+def _normalize_proxy(proxy: str | None) -> str | None:
+    if proxy is None:
+        return None
+    raw = proxy.strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https", "socks5", "socks5h"}:
+        raise ValueError("unsupported proxy scheme")
+    if not parsed.hostname:
+        raise ValueError("missing proxy host")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("invalid proxy port") from exc
+    if port is not None and not (0 < port < 65536):
+        raise ValueError("invalid proxy port")
+    return raw
+
+
 def _fetch_trains_sync(
     from_code: str,
     to_code: str,
     timeout_seconds: float,
     retries: int,
+    proxy: str | None = None,
 ) -> list[dict[str, Any]]:
     from ntes import NTESClient
 
     request_timeout = max(3, int(timeout_seconds / (retries + 1)))
     client = NTESClient(timeout=request_timeout, retries=retries)
+    if proxy:
+        client.session.proxies.update({"http": proxy, "https": proxy})
     data = client.trains_between(from_code, to_code)
     raw_trains = data.get("Trains") or []
     if not isinstance(raw_trains, list):
@@ -211,13 +237,21 @@ def _fetch_trains_sync(
 def _failure_reason(exc: Exception) -> str:
     name = type(exc).__name__
     module = type(exc).__module__
-    if isinstance(exc, TimeoutError):
+    detail = str(exc).lower()
+    if isinstance(exc, TimeoutError) or "timed out" in detail or "timeout" in detail:
         return "timeout"
     if isinstance(exc, ImportError):
         return "dependency"
+    if "ssl" in detail or "certificate" in detail or "handshake" in detail:
+        return "tls"
+    if "connection" in detail or "proxy" in detail or "network" in detail:
+        return "network"
     if any(
         token in name.lower()
         for token in ("parser", "json", "attribute", "index", "key", "value", "type")
+    ) or any(
+        token in detail
+        for token in ("empty response", "invalid json", "jsondecode", "unexpected token")
     ):
         return "parse"
     if "requests" in module or "timeout" in name.lower() or "connect" in name.lower():
@@ -266,6 +300,12 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
             message="Origin and destination must be different.",
         )
 
+    proxy: str | None = None
+    try:
+        proxy = _normalize_proxy(settings.train_lookup_proxy)
+    except ValueError as exc:
+        logger.warning("Ignoring invalid TRAIN_LOOKUP_PROXY value: %s", exc)
+
     key = f"{from_code}:{to_code}"
     raw_trains = _cache_get(key)
     if raw_trains is None:
@@ -277,6 +317,7 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
                     to_code,
                     settings.train_lookup_timeout_seconds,
                     settings.train_lookup_retries,
+                    proxy,
                 ),
                 timeout=settings.train_lookup_timeout_seconds + 1,
             )

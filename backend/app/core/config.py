@@ -89,6 +89,7 @@ class Settings(BaseSettings):
         alias="FAST_FLIGHTS_READER_TARGET_URLS",
     )
     train_lookup_enabled: bool = Field(default=True, alias="TRAIN_LOOKUP_ENABLED")
+    train_lookup_proxy: str | None = Field(default=None, alias="TRAIN_LOOKUP_PROXY")
     train_lookup_timeout_seconds: float = Field(
         default=15.0, ge=3, le=60, alias="TRAIN_LOOKUP_TIMEOUT_SECONDS"
     )

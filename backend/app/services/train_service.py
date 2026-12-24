@@ -242,6 +242,9 @@ def _failure_reason(exc: Exception) -> str:
         return "timeout"
     if isinstance(exc, ImportError):
         return "dependency"
+    http_status = re.search(r"\b([45]\d{2})\b", detail)
+    if http_status:
+        return f"http_{http_status.group(1)}"
     if "ssl" in detail or "certificate" in detail or "handshake" in detail:
         return "tls"
     if "connection" in detail or "proxy" in detail or "network" in detail:

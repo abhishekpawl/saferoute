@@ -73,6 +73,13 @@ export type AirportSuggestion = {
   country_name: string;
 };
 
+export type TrainStationSuggestion = {
+  code: string;
+  name: string;
+  city: string;
+  state: string;
+};
+
 export type TicketFlightLegPayload = {
   origin: string;
   destination: string;
@@ -170,6 +177,27 @@ export type TicketFlightMetadata = {
   alliances: TicketAllianceMetadata[];
 };
 
+export type TicketTrainResult = {
+  train_number: string;
+  train_name: string;
+  train_type: string;
+  train_type_description: string;
+  from_station_code: string;
+  from_station_name: string;
+  to_station_code: string;
+  to_station_name: string;
+  source_station_code: string;
+  source_station_name: string;
+  destination_station_code: string;
+  destination_station_name: string;
+  departure_time: string;
+  arrival_time: string;
+  arrival_day_offset: number;
+  duration_minutes: number;
+  runs_on: string;
+  classes: string[];
+};
+
 export type TicketSearchResponse = {
   mode: TicketMode;
   origin: string;
@@ -180,8 +208,10 @@ export type TicketSearchResponse = {
   live_prices_available: boolean;
   flight_results?: TicketFlightItinerary[];
   flight_metadata?: TicketFlightMetadata | null;
+  train_results?: TicketTrainResult[];
   currency?: string | null;
   flight_search_status?: string;
+  train_search_status?: string;
   providers: TicketProviderResult[];
   message: string;
 };

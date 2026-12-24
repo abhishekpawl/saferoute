@@ -173,6 +173,34 @@ class TicketFlightMetadataOut(BaseModel):
     alliances: list[TicketAllianceOut] = Field(default_factory=list)
 
 
+class TrainStationOut(BaseModel):
+    code: str
+    name: str
+    city: str = ""
+    state: str = ""
+
+
+class TicketTrainResultOut(BaseModel):
+    train_number: str
+    train_name: str
+    train_type: str = ""
+    train_type_description: str = ""
+    from_station_code: str
+    from_station_name: str
+    to_station_code: str
+    to_station_name: str
+    source_station_code: str = ""
+    source_station_name: str = ""
+    destination_station_code: str = ""
+    destination_station_name: str = ""
+    departure_time: str
+    arrival_time: str
+    arrival_day_offset: int = 0
+    duration_minutes: int = 0
+    runs_on: str = ""
+    classes: list[str] = Field(default_factory=list)
+
+
 class TicketSearchOut(BaseModel):
     mode: str
     origin: str
@@ -183,7 +211,9 @@ class TicketSearchOut(BaseModel):
     live_prices_available: bool
     flight_results: list[TicketFlightItineraryOut] = Field(default_factory=list)
     flight_metadata: TicketFlightMetadataOut | None = None
+    train_results: list[TicketTrainResultOut] = Field(default_factory=list)
     currency: str | None = None
     flight_search_status: str = "not_applicable"
+    train_search_status: str = "not_applicable"
     providers: list[TicketProviderResult]
     message: str

@@ -11,6 +11,8 @@ import type {
   TicketProviderResult,
   TicketSearchPayload,
   TicketSearchResponse,
+  TicketTrainResult,
+  TrainStationSuggestion,
   TripType,
 } from "../types/api";
 
@@ -374,6 +376,230 @@ function AirportInput({ id, label, value, placeholder, onChange }: AirportInputP
   );
 }
 
+type TrainStationInputProps = {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+};
+
+function TrainStationInput({
+  id,
+  label,
+  value,
+  placeholder,
+  onChange,
+}: TrainStationInputProps) {
+  const [open, setOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<TrainStationSuggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const listboxId = `${id}-listbox`;
+  const query = value.trim();
+  const showPanel = open && query.length >= 2;
+
+  useEffect(() => {
+    if (!open || query.length < 2) {
+      setLoading(false);
+      setFailed(false);
+      setSuggestions([]);
+      setHighlighted(-1);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    const timer = window.setTimeout(() => {
+      request<TrainStationSuggestion[]>(
+        `/tickets/stations?q=${encodeURIComponent(query)}&limit=6`,
+        { auth: false, timeoutMs: 8000 }
+      )
+        .then((items) => {
+          if (cancelled) return;
+          setSuggestions(items);
+          setHighlighted(-1);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSuggestions([]);
+          setFailed(true);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  function choose(station: TrainStationSuggestion) {
+    onChange(`${station.code} - ${station.name}`);
+    setOpen(false);
+    setSuggestions([]);
+    setHighlighted(-1);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!showPanel) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlighted((current) =>
+        suggestions.length === 0 ? -1 : (current + 1) % suggestions.length
+      );
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlighted((current) =>
+        suggestions.length === 0
+          ? -1
+          : current <= 0
+            ? suggestions.length - 1
+            : current - 1
+      );
+    } else if (event.key === "Enter" && highlighted >= 0 && suggestions[highlighted]) {
+      event.preventDefault();
+      choose(suggestions[highlighted]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      setHighlighted(-1);
+    }
+  }
+
+  return (
+    <div className="field airport-field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <div
+        className="combobox"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setOpen(false);
+            setHighlighted(-1);
+          }
+        }}
+      >
+        <input
+          id={id}
+          className="input"
+          role="combobox"
+          aria-expanded={showPanel}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            showPanel && highlighted >= 0 && suggestions[highlighted]
+              ? `${id}-option-${highlighted}`
+              : undefined
+          }
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => {
+            onChange(event.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={handleKeyDown}
+        />
+        {showPanel ? (
+          <ul className="airport-suggestions" id={listboxId} role="listbox">
+            {loading ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                Searching stations...
+              </li>
+            ) : failed ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                Station search is unavailable right now
+              </li>
+            ) : suggestions.length === 0 ? (
+              <li className="airport-suggestion-empty" role="presentation">
+                No matching stations
+              </li>
+            ) : (
+              suggestions.map((station, index) => (
+                <li
+                  key={station.code}
+                  id={`${id}-option-${index}`}
+                  role="option"
+                  aria-selected={index === highlighted}
+                >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className={`airport-option ${index === highlighted ? "airport-option-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlighted(index)}
+                    onClick={() => choose(station)}
+                  >
+                    <span className="airport-code">{station.code}</span>
+                    <span className="airport-text">
+                      <span className="airport-title">{station.name}</span>
+                      <span className="airport-sub">
+                        {[station.city, station.state].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TrainCard({ train }: { train: TicketTrainResult }) {
+  const typeLabel = train.train_type_description || train.train_type;
+  const meta = [
+    typeLabel,
+    train.runs_on ? `Runs ${train.runs_on}` : "",
+    train.classes.length > 0 ? `Classes ${train.classes.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <article className="card fare-card">
+      <div className="fare-header">
+        <div className="fare-header-main">
+          <h3 className="fare-airlines">
+            {train.train_number} &middot; {train.train_name}
+          </h3>
+          {meta ? <p className="provider-meta">{meta}</p> : null}
+        </div>
+      </div>
+
+      <div className="fare-segment">
+        <div className="fare-point">
+          <span className="fare-time">{train.departure_time || "--:--"}</span>
+          <span className="fare-code">{train.from_station_code}</span>
+          <span className="fare-airport">{train.from_station_name}</span>
+        </div>
+        <div className="fare-leg-meta">
+          <span>{formatDuration(train.duration_minutes)}</span>
+          <span className="fare-plane">Direct</span>
+        </div>
+        <div className="fare-point fare-point-end">
+          <span className="fare-time">
+            {train.arrival_time || "--:--"}
+            {train.arrival_day_offset > 0 ? ` (+${train.arrival_day_offset})` : ""}
+          </span>
+          <span className="fare-code">{train.to_station_code}</span>
+          <span className="fare-airport">{train.to_station_name}</span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 function FareCard({
   fare,
   metadata,
@@ -464,12 +690,16 @@ export function TicketSearchScreen() {
   const [results, setResults] = useState<TicketProviderResult[]>([]);
   const [flightResults, setFlightResults] = useState<TicketFlightItinerary[]>([]);
   const [flightMetadata, setFlightMetadata] = useState<TicketFlightMetadata | null>(null);
+  const [trainResults, setTrainResults] = useState<TicketTrainResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<"success" | "warning">("warning");
   const [error, setError] = useState<string | null>(null);
 
   const passengerSummary = useMemo(() => {
+    if (mode === "TRAIN") {
+      return "Direct train schedules are shown; fares and seat availability are on provider sites.";
+    }
     if (mode !== "AIR") {
       return "Provider links are shown for this route.";
     }
@@ -561,6 +791,7 @@ export function TicketSearchScreen() {
     setResults([]);
     setFlightResults([]);
     setFlightMetadata(null);
+    setTrainResults([]);
     setStatusMessage(null);
 
     const firstLeg = resolvedLegs?.[0];
@@ -613,10 +844,15 @@ export function TicketSearchScreen() {
       });
       setFlightResults(data.flight_results ?? []);
       setFlightMetadata(data.flight_metadata ?? null);
+      setTrainResults(data.train_results ?? []);
       setResults(data.providers ?? []);
-      setStatusTone(
-        mode === "AIR" && data.flight_search_status === "ok" ? "success" : "warning"
-      );
+      const searchSucceeded =
+        mode === "AIR"
+          ? data.flight_search_status === "ok"
+          : mode === "TRAIN"
+            ? data.train_search_status === "ok"
+            : false;
+      setStatusTone(searchSucceeded ? "success" : "warning");
       setStatusMessage(data.message || null);
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 422) {
@@ -625,6 +861,7 @@ export function TicketSearchScreen() {
       }
       setFlightResults([]);
       setFlightMetadata(null);
+      setTrainResults([]);
       setResults(
         buildLocalFallbackResults(
           mode,
@@ -754,6 +991,23 @@ export function TicketSearchScreen() {
                   value={destination}
                   onChange={setDestination}
                   placeholder="City or airport code (e.g. Mumbai or BOM)"
+                />
+              </>
+            ) : mode === "TRAIN" ? (
+              <>
+                <TrainStationInput
+                  id="ticket-origin"
+                  label="Origin"
+                  value={origin}
+                  onChange={setOrigin}
+                  placeholder="City or station code (e.g. New Delhi or NDLS)"
+                />
+                <TrainStationInput
+                  id="ticket-destination"
+                  label="Destination"
+                  value={destination}
+                  onChange={setDestination}
+                  placeholder="City or station code (e.g. Howrah or HWH)"
                 />
               </>
             ) : (
@@ -1106,8 +1360,16 @@ export function TicketSearchScreen() {
             {statusTone === "success" ? (
               <span
                 className="info-card-warning-mark"
-                title="Prices can change quickly and may not include every fee."
-                aria-label="Prices can change quickly and may not include every fee."
+                title={
+                  mode === "TRAIN"
+                    ? "Schedules can change and fares and seat availability are on provider sites."
+                    : "Prices can change quickly and may not include every fee."
+                }
+                aria-label={
+                  mode === "TRAIN"
+                    ? "Schedules can change and fares and seat availability are on provider sites."
+                    : "Prices can change quickly and may not include every fee."
+                }
               >
                 ⚠
               </span>
@@ -1155,6 +1417,25 @@ export function TicketSearchScreen() {
               </div>
             </details>
           ) : null}
+        </section>
+      ) : null}
+
+      {mode === "TRAIN" && trainResults.length > 0 ? (
+        <section className="results-section">
+          <div className="results-heading">
+            <h2 className="section-title">Train schedules</h2>
+            <span className="muted-text">
+              {trainResults.length} train{trainResults.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="fare-list">
+            {trainResults.map((train, index) => (
+              <TrainCard
+                key={`${train.train_number}-${train.from_station_code}-${train.to_station_code}-${train.departure_time}-${index}`}
+                train={train}
+              />
+            ))}
+          </div>
         </section>
       ) : null}
 

@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     rate_limit_ticket_search_window_seconds: int = Field(
         default=600, ge=1, alias="RATE_LIMIT_TICKET_SEARCH_WINDOW_SECONDS"
     )
+    rate_limit_train_search_per_ip: int = Field(
+        default=20, ge=1, alias="RATE_LIMIT_TRAIN_SEARCH_PER_IP"
+    )
+    rate_limit_train_search_window_seconds: int = Field(
+        default=600, ge=1, alias="RATE_LIMIT_TRAIN_SEARCH_WINDOW_SECONDS"
+    )
     fast_flights_enabled: bool = Field(default=True, alias="FAST_FLIGHTS_ENABLED")
     fast_flights_timeout_seconds: float = Field(
         default=25.0, ge=1, le=60, alias="FAST_FLIGHTS_TIMEOUT_SECONDS"
@@ -81,6 +87,19 @@ class Settings(BaseSettings):
             "https://www.google.com/travel/flights"
         ),
         alias="FAST_FLIGHTS_READER_TARGET_URLS",
+    )
+    train_lookup_enabled: bool = Field(default=True, alias="TRAIN_LOOKUP_ENABLED")
+    train_lookup_timeout_seconds: float = Field(
+        default=15.0, ge=3, le=60, alias="TRAIN_LOOKUP_TIMEOUT_SECONDS"
+    )
+    train_lookup_retries: int = Field(
+        default=1, ge=0, le=3, alias="TRAIN_LOOKUP_RETRIES"
+    )
+    train_lookup_cache_seconds: int = Field(
+        default=300, ge=0, le=3600, alias="TRAIN_LOOKUP_CACHE_SECONDS"
+    )
+    train_lookup_max_results: int = Field(
+        default=30, ge=1, le=100, alias="TRAIN_LOOKUP_MAX_RESULTS"
     )
 
     @property

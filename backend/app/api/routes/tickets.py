@@ -6,11 +6,18 @@ from redis.asyncio import Redis
 
 from app.core.config import get_settings
 from app.deps import get_redis
-from app.schemas.ticket import AirportOut, TicketSearchIn, TicketSearchOut
+from app.schemas.ticket import (
+    AirportOut,
+    TicketSearchIn,
+    TicketSearchOut,
+    TrainStationOut,
+)
 from app.services.airport_service import search_airports
 from app.services.flight_fare_service import FlightFareSearchResult, search_flight_fares
 from app.services.rate_limit_service import enforce_ip_rate_limit
 from app.services.ticket_service import search_ticket_providers
+from app.services.train_service import TrainSearchResult, search_trains
+from app.services.train_station_service import search_train_stations
 
 
 logger = logging.getLogger(__name__)
@@ -55,12 +62,46 @@ def _log_fare_results(payload: TicketSearchIn, fares: FlightFareSearchResult) ->
     )
 
 
+def _log_train_results(payload: TicketSearchIn, outcome: TrainSearchResult) -> None:
+    samples = [
+        {
+            "train": train.train_number,
+            "name": train.train_name,
+            "from": train.from_station_code,
+            "to": train.to_station_code,
+            "depart": train.departure_time,
+            "arrive": train.arrival_time,
+            "duration": train.duration_minutes,
+            "runs_on": train.runs_on,
+        }
+        for train in outcome.trains[:5]
+    ]
+    logger.info(
+        "Train result: status=%s route=%s-%s@%s count=%d trains=%s message=%s",
+        outcome.status,
+        payload.origin,
+        payload.destination,
+        payload.departure_date,
+        len(outcome.trains),
+        json.dumps(samples, ensure_ascii=False, separators=(",", ":")),
+        outcome.message,
+    )
+
+
 @router.get("/airports", response_model=list[AirportOut])
 async def search_airports_route(
     q: str = Query(default="", max_length=80),
     limit: int = Query(default=8, ge=1, le=20),
 ) -> list[AirportOut]:
     return search_airports(q, limit)
+
+
+@router.get("/stations", response_model=list[TrainStationOut])
+async def search_train_stations_route(
+    q: str = Query(default="", max_length=80),
+    limit: int = Query(default=8, ge=1, le=20),
+) -> list[TrainStationOut]:
+    return search_train_stations(q, limit)
 
 
 @router.post("/search", response_model=TicketSearchOut)
@@ -71,6 +112,30 @@ async def search_tickets(
 ) -> TicketSearchOut:
     settings = get_settings()
     providers = search_ticket_providers(payload)
+
+    if payload.mode == "TRAIN":
+        await enforce_ip_rate_limit(
+            request,
+            redis,
+            scope="train-search",
+            limit=settings.rate_limit_train_search_per_ip,
+            window_seconds=settings.rate_limit_train_search_window_seconds,
+            detail_prefix="Too many train searches right now.",
+        )
+        outcome = await search_trains(payload)
+        _log_train_results(payload, outcome)
+        return TicketSearchOut(
+            mode=payload.mode,
+            origin=payload.origin,
+            destination=payload.destination,
+            departure_date=payload.departure_date,
+            return_date=payload.return_date,
+            live_prices_available=False,
+            train_results=outcome.trains,
+            train_search_status=outcome.status,
+            providers=providers,
+            message=outcome.message,
+        )
 
     if payload.mode != "AIR":
         return TicketSearchOut(

@@ -309,12 +309,16 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_READER_TIMEOUT_SECONDS` | No | Per-attempt timeout for the reader fallback request, defaults to `15` |
 | `FAST_FLIGHTS_READER_TARGET_URLS` | No | Comma-separated Google Flights base URLs tried in order through the reader. Defaults to Google Flights `/search` and root URLs on `google.co.in` and `google.com` |
 | `TRAIN_LOOKUP_ENABLED` | No | Enables live direct train schedule lookups via the unofficial `ntes-client` library, defaults to `true`. When `false`, the saved timetable fallback is used if enabled |
+| `TRAIN_LOOKUP_BASE_URL` | No | NTES-compatible live lookup endpoint, defaults to `https://enquiry.indianrail.gov.in/crisns/AppServAnd`. An empty or invalid value skips live lookups and uses the saved timetable fallback |
 | `TRAIN_LOOKUP_PROXY` | No | Optional proxy URL for the NTES lookup, such as `http://user:pass@host:8080` (or `host:port`). Useful when the host's IP is blocked by NTES. Invalid or blank values are ignored with a warning |
+| `TRAIN_STATIONS_DATA_PATH` | No | Optional path override for the station autocomplete JSON dataset. Defaults to the bundled `backend/app/data/train_stations.json` |
+| `TRAIN_TIMETABLE_DATA_PATH` | No | Optional path override for the saved gzipped timetable dataset. Defaults to the bundled `backend/app/data/train_routes.json.gz` |
 | `TRAIN_LOOKUP_TIMEOUT_SECONDS` | No | Timeout for a live train lookup before using the saved timetable/provider links, defaults to `10` |
 | `TRAIN_LOOKUP_RETRIES` | No | Retry attempts for the live train lookup request, defaults to `1` |
 | `TRAIN_LOOKUP_COOLDOWN_SECONDS` | No | How long to skip live NTES attempts after a failure and use the saved timetable instead, defaults to `300` (`0` disables the cooldown) |
 | `TRAIN_TIMETABLE_FALLBACK_ENABLED` | No | Enables the bundled saved train timetable fallback when live lookups fail or are disabled, defaults to `true` |
 | `TRAIN_LOOKUP_CACHE_SECONDS` | No | In-memory cache lifetime for identical train route searches, defaults to `300` |
+| `TRAIN_LOOKUP_CACHE_MAX_ENTRIES` | No | Maximum in-memory live train lookup cache entries, defaults to `64` |
 | `TRAIN_LOOKUP_MAX_RESULTS` | No | Maximum direct trains returned per search, defaults to `30` |
 
 ### Mobile
@@ -404,7 +408,7 @@ The backend is mounted under `/api/v1`.
 - After a live lookup failure, the API skips live NTES attempts for `TRAIN_LOOKUP_COOLDOWN_SECONDS` (default `300`) so later searches fall back immediately. Set `TRAIN_LOOKUP_ENABLED=false` to use the saved timetable directly, or `TRAIN_TIMETABLE_FALLBACK_ENABLED=false` to disable the saved timetable and return provider links only when live lookups are unavailable.
 - Each train search logs a compact `Train result:` line at `INFO` with the status, route, result count, and up to five sample trains.
 - Train station autocomplete uses a bundled subset of the public-domain [DataMeet railways](https://github.com/datameet/railways) dataset. Refresh the station data with `backend/.venv/bin/python backend/scripts/build_train_stations_data.py` and the saved timetable with `backend/.venv/bin/python backend/scripts/build_train_routes_data.py`.
-- `ntes-client` talks to the public NTES endpoints without an API key and is not an official partner API. Some cloud hosts may be blocked by NTES; set `TRAIN_LOOKUP_PROXY` to route live lookups through an allowed proxy if needed, or rely on the saved timetable fallback. NTES endpoints can change; keep provider links as the fallback and disable live train lookups with `TRAIN_LOOKUP_ENABLED=false` if needed.
+- `ntes-client` talks to the configured `TRAIN_LOOKUP_BASE_URL` without an API key and is not an official partner API. Some cloud hosts may be blocked by NTES; set `TRAIN_LOOKUP_PROXY` to route live lookups through an allowed proxy if needed, or rely on the saved timetable fallback. NTES endpoints can change; keep provider links as the fallback and disable live train lookups with `TRAIN_LOOKUP_ENABLED=false` if needed.
 - Each air search logs a compact `Flight fare result:` line at `INFO` with the status, route, passengers, currency, result count, and up to five sample fares (price, airlines, stops, route, times). Set `LOG_LEVEL=INFO` (default) or lower to see it in production logs.
 - It is structured to support official provider APIs or MCP-based adapters later.
 - Air mode also includes debounced airport autocomplete from a bundled subset of the public-domain [OurAirports](https://ourairports.com/data/) dataset (scheduled-service airports with IATA codes). Refresh it with `backend/.venv/bin/python backend/scripts/build_airports_data.py`.

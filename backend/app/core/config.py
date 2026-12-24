@@ -89,7 +89,13 @@ class Settings(BaseSettings):
         alias="FAST_FLIGHTS_READER_TARGET_URLS",
     )
     train_lookup_enabled: bool = Field(default=True, alias="TRAIN_LOOKUP_ENABLED")
+    train_lookup_base_url: str = Field(
+        default="https://enquiry.indianrail.gov.in/crisns/AppServAnd",
+        alias="TRAIN_LOOKUP_BASE_URL",
+    )
     train_lookup_proxy: str | None = Field(default=None, alias="TRAIN_LOOKUP_PROXY")
+    train_stations_data_path: str = Field(default="", alias="TRAIN_STATIONS_DATA_PATH")
+    train_timetable_data_path: str = Field(default="", alias="TRAIN_TIMETABLE_DATA_PATH")
     train_lookup_timeout_seconds: float = Field(
         default=10.0, ge=3, le=90, alias="TRAIN_LOOKUP_TIMEOUT_SECONDS"
     )
@@ -104,6 +110,9 @@ class Settings(BaseSettings):
     )
     train_lookup_cache_seconds: int = Field(
         default=300, ge=0, le=3600, alias="TRAIN_LOOKUP_CACHE_SECONDS"
+    )
+    train_lookup_cache_max_entries: int = Field(
+        default=64, ge=1, le=1000, alias="TRAIN_LOOKUP_CACHE_MAX_ENTRIES"
     )
     train_lookup_max_results: int = Field(
         default=30, ge=1, le=100, alias="TRAIN_LOOKUP_MAX_RESULTS"

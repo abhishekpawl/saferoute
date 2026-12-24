@@ -15,7 +15,6 @@ from app.services.train_timetable_service import lookup_timetable_trains
 
 logger = logging.getLogger(__name__)
 
-_CACHE_MAX_ENTRIES = 64
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _live_unavailable_until = 0.0
@@ -58,7 +57,8 @@ def _cache_set(key: str, value: list[dict[str, Any]]) -> None:
         now = time.monotonic()
         for stale_key in [k for k, (expiry, _) in _cache.items() if expiry <= now]:
             _cache.pop(stale_key, None)
-        if len(_cache) >= _CACHE_MAX_ENTRIES and key not in _cache:
+        max_entries = get_settings().train_lookup_cache_max_entries
+        if len(_cache) >= max_entries and key not in _cache:
             oldest_key = min(_cache, key=lambda k: _cache[k][0])
             _cache.pop(oldest_key, None)
         _cache[key] = (expires_at, value)
@@ -214,17 +214,30 @@ def _normalize_proxy(proxy: str | None) -> str | None:
     return raw
 
 
+def _normalize_base_url(value: str) -> str | None:
+    raw = value.strip()
+    if not raw:
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("base URL must be an http(s) URL")
+    return raw
+
+
 def _fetch_trains_sync(
     from_code: str,
     to_code: str,
     timeout_seconds: float,
     retries: int,
     proxy: str | None = None,
+    base_url: str | None = None,
 ) -> list[dict[str, Any]]:
-    from ntes import NTESClient
+    import ntes.client as ntes_client
 
+    if base_url:
+        ntes_client.BASE_URL = base_url
     request_timeout = max(3, int(timeout_seconds / (retries + 1)))
-    client = NTESClient(timeout=request_timeout, retries=retries)
+    client = ntes_client.NTESClient(timeout=request_timeout, retries=retries)
     if proxy:
         client.session.proxies.update({"http": proxy, "https": proxy})
     data = client.trains_between(from_code, to_code)
@@ -402,6 +415,25 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
                 live_failure_reason=blocked_reason or "upstream",
             )
 
+        try:
+            base_url = _normalize_base_url(settings.train_lookup_base_url)
+        except ValueError as exc:
+            logger.warning("Invalid TRAIN_LOOKUP_BASE_URL value: %s", exc)
+            return _timetable_result(
+                from_code,
+                to_code,
+                settings.train_lookup_max_results,
+                live_failure_reason="config",
+            )
+        if not base_url:
+            logger.warning("TRAIN_LOOKUP_BASE_URL is empty")
+            return _timetable_result(
+                from_code,
+                to_code,
+                settings.train_lookup_max_results,
+                live_failure_reason="config",
+            )
+
         proxy: str | None = None
         try:
             proxy = _normalize_proxy(settings.train_lookup_proxy)
@@ -417,6 +449,7 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
                     settings.train_lookup_timeout_seconds,
                     settings.train_lookup_retries,
                     proxy,
+                    base_url,
                 ),
                 timeout=settings.train_lookup_timeout_seconds + 1,
             )

@@ -5,10 +5,16 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from app.core.config import get_settings
 from app.schemas.ticket import TrainStationOut
 
 
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "train_stations.json"
+DEFAULT_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "train_stations.json"
+
+
+def _data_path() -> Path:
+    configured = get_settings().train_stations_data_path.strip()
+    return Path(configured).expanduser() if configured else DEFAULT_DATA_PATH
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _CODE_RE = re.compile(r"^[A-Z0-9]{2,8}$")
 
@@ -104,7 +110,7 @@ class TrainStationRecord:
 @lru_cache(maxsize=1)
 def _load_stations() -> tuple[TrainStationRecord, ...]:
     try:
-        raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        raw = json.loads(_data_path().read_text(encoding="utf-8"))
     except FileNotFoundError:
         return ()
 

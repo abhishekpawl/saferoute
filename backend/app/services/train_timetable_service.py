@@ -5,13 +5,19 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from app.core.config import get_settings
 from app.schemas.ticket import TicketTrainResultOut
 from app.services.train_station_service import get_station_name
 
 
 logger = logging.getLogger(__name__)
 
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "train_routes.json.gz"
+DEFAULT_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "train_routes.json.gz"
+
+
+def _data_path() -> Path:
+    configured = get_settings().train_timetable_data_path.strip()
+    return Path(configured).expanduser() if configured else DEFAULT_DATA_PATH
 _routes_lock = threading.Lock()
 _routes: dict[str, dict[str, Any]] | None = None
 
@@ -24,7 +30,7 @@ def _load_routes() -> dict[str, dict[str, Any]]:
         if _routes is not None:
             return _routes
         try:
-            raw = gzip.decompress(DATA_PATH.read_bytes()).decode("utf-8")
+            raw = gzip.decompress(_data_path().read_bytes()).decode("utf-8")
             loaded = json.loads(raw)
             _routes = loaded if isinstance(loaded, dict) else {}
         except (FileNotFoundError, OSError, ValueError) as exc:

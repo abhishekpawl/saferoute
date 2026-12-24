@@ -310,7 +310,7 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_READER_TARGET_URLS` | No | Comma-separated Google Flights base URLs tried in order through the reader. Defaults to Google Flights `/search` and root URLs on `google.co.in` and `google.com` |
 | `TRAIN_LOOKUP_ENABLED` | No | Enables free direct train schedule lookups via the unofficial `ntes-client` library, defaults to `true` |
 | `TRAIN_LOOKUP_PROXY` | No | Optional proxy URL for the NTES lookup, such as `http://user:pass@host:8080` (or `host:port`). Useful when the host's IP is blocked by NTES. Invalid or blank values are ignored with a warning |
-| `TRAIN_LOOKUP_TIMEOUT_SECONDS` | No | Timeout for a train schedule lookup before falling back to provider links, defaults to `15` |
+| `TRAIN_LOOKUP_TIMEOUT_SECONDS` | No | Timeout for a train schedule lookup before falling back to provider links, defaults to `30` |
 | `TRAIN_LOOKUP_RETRIES` | No | Retry attempts for the train lookup request, defaults to `1` |
 | `TRAIN_LOOKUP_CACHE_SECONDS` | No | In-memory cache lifetime for identical train route searches, defaults to `300` |
 | `TRAIN_LOOKUP_MAX_RESULTS` | No | Maximum direct trains returned per search, defaults to `30` |

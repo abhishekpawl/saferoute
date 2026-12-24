@@ -210,6 +210,12 @@ def search_train_stations(query: str, limit: int = 8) -> list[TrainStationOut]:
     ]
 
 
+def get_station_name(code: str) -> str:
+    normalized = _STATION_ALIASES.get(code.strip().upper(), code.strip().upper())
+    record = _stations_by_code().get(normalized)
+    return record.name if record is not None else code.strip().upper()
+
+
 def resolve_station_code(value: str) -> str | None:
     raw = value.strip()
     if not raw:

@@ -91,10 +91,16 @@ class Settings(BaseSettings):
     train_lookup_enabled: bool = Field(default=True, alias="TRAIN_LOOKUP_ENABLED")
     train_lookup_proxy: str | None = Field(default=None, alias="TRAIN_LOOKUP_PROXY")
     train_lookup_timeout_seconds: float = Field(
-        default=30.0, ge=3, le=90, alias="TRAIN_LOOKUP_TIMEOUT_SECONDS"
+        default=10.0, ge=3, le=90, alias="TRAIN_LOOKUP_TIMEOUT_SECONDS"
     )
     train_lookup_retries: int = Field(
         default=1, ge=0, le=3, alias="TRAIN_LOOKUP_RETRIES"
+    )
+    train_lookup_cooldown_seconds: int = Field(
+        default=300, ge=0, le=3600, alias="TRAIN_LOOKUP_COOLDOWN_SECONDS"
+    )
+    train_timetable_fallback_enabled: bool = Field(
+        default=True, alias="TRAIN_TIMETABLE_FALLBACK_ENABLED"
     )
     train_lookup_cache_seconds: int = Field(
         default=300, ge=0, le=3600, alias="TRAIN_LOOKUP_CACHE_SECONDS"

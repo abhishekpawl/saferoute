@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from app.core.config import get_settings
 from app.schemas.ticket import TicketSearchIn, TicketTrainResultOut
 from app.services.train_station_service import resolve_station_code
+from app.services.train_timetable_service import lookup_timetable_trains
 
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 _CACHE_MAX_ENTRIES = 64
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_live_unavailable_until = 0.0
+_live_unavailable_reason = ""
 
 _DAY_TOKENS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _DAY_RE = re.compile(r"\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.IGNORECASE)
@@ -273,9 +276,74 @@ def _unavailable(reason: str) -> TrainSearchResult:
     )
 
 
-async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
+def _live_cooldown_state() -> tuple[bool, str]:
+    with _cache_lock:
+        if time.monotonic() < _live_unavailable_until:
+            return True, _live_unavailable_reason
+        return False, ""
+
+
+def _mark_live_failure(reason: str) -> None:
     settings = get_settings()
-    if not settings.train_lookup_enabled:
+    if settings.train_lookup_cooldown_seconds <= 0:
+        return
+    with _cache_lock:
+        global _live_unavailable_until, _live_unavailable_reason
+        _live_unavailable_until = time.monotonic() + settings.train_lookup_cooldown_seconds
+        _live_unavailable_reason = reason
+    logger.warning(
+        "Pausing live train lookups for %ss after %s failure",
+        settings.train_lookup_cooldown_seconds,
+        reason,
+    )
+
+
+def _timetable_result(
+    from_code: str,
+    to_code: str,
+    max_results: int,
+    *,
+    live_failure_reason: str | None = None,
+    live_disabled: bool = False,
+) -> TrainSearchResult:
+    settings = get_settings()
+    if settings.train_timetable_fallback_enabled:
+        trains = lookup_timetable_trains(from_code, to_code, max_results)
+        if trains:
+            if live_failure_reason:
+                message = (
+                    "Live train schedules are unavailable right now. Showing direct "
+                    "trains from the saved timetable; check exact run days, fares, "
+                    "and seat availability on provider sites."
+                )
+            else:
+                message = (
+                    "Showing direct trains from the saved timetable. Check exact "
+                    "run days, fares, and seat availability on provider sites."
+                )
+            return TrainSearchResult(trains=trains, status="timetable", message=message)
+        if live_failure_reason:
+            return _unavailable(live_failure_reason)
+        if live_disabled:
+            return TrainSearchResult(
+                trains=[],
+                status="disabled",
+                message=(
+                    "Live train schedules are turned off right now. "
+                    "You can still open a provider site."
+                ),
+            )
+        return TrainSearchResult(
+            trains=[],
+            status="empty",
+            message=(
+                "No direct trains found for this route in the saved timetable. "
+                "You can still open a provider site."
+            ),
+        )
+    if live_failure_reason:
+        return _unavailable(live_failure_reason)
+    if live_disabled:
         return TrainSearchResult(
             trains=[],
             status="disabled",
@@ -284,7 +352,18 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
                 "You can still open a provider site."
             ),
         )
+    return TrainSearchResult(
+        trains=[],
+        status="empty",
+        message=(
+            "No direct trains found for this route. "
+            "You can still open a provider site."
+        ),
+    )
 
+
+async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
+    settings = get_settings()
     from_code = resolve_station_code(payload.origin)
     to_code = resolve_station_code(payload.destination)
     if not from_code or not to_code:
@@ -303,15 +382,32 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
             message="Origin and destination must be different.",
         )
 
-    proxy: str | None = None
-    try:
-        proxy = _normalize_proxy(settings.train_lookup_proxy)
-    except ValueError as exc:
-        logger.warning("Ignoring invalid TRAIN_LOOKUP_PROXY value: %s", exc)
+    if not settings.train_lookup_enabled:
+        return _timetable_result(
+            from_code,
+            to_code,
+            settings.train_lookup_max_results,
+            live_disabled=True,
+        )
 
     key = f"{from_code}:{to_code}"
     raw_trains = _cache_get(key)
     if raw_trains is None:
+        blocked, blocked_reason = _live_cooldown_state()
+        if blocked:
+            return _timetable_result(
+                from_code,
+                to_code,
+                settings.train_lookup_max_results,
+                live_failure_reason=blocked_reason or "upstream",
+            )
+
+        proxy: str | None = None
+        try:
+            proxy = _normalize_proxy(settings.train_lookup_proxy)
+        except ValueError as exc:
+            logger.warning("Ignoring invalid TRAIN_LOOKUP_PROXY value: %s", exc)
+
         try:
             raw_trains = await asyncio.wait_for(
                 asyncio.to_thread(
@@ -325,26 +421,30 @@ async def search_trains(payload: TicketSearchIn) -> TrainSearchResult:
                 timeout=settings.train_lookup_timeout_seconds + 1,
             )
             _cache_set(key, raw_trains)
-        except asyncio.TimeoutError as exc:
-            logger.warning(
-                "Train lookup timed out after %ss for %s-%s",
-                settings.train_lookup_timeout_seconds,
-                from_code,
-                to_code,
-            )
-            return _unavailable(_failure_reason(exc))
-        except ImportError as exc:
-            logger.warning("Train lookup dependency is unavailable: %s", exc)
-            return _unavailable(_failure_reason(exc))
         except Exception as exc:  # noqa: BLE001 - unofficial upstream can fail
-            logger.warning(
-                "Train lookup failed for %s-%s: %s: %s",
+            reason = _failure_reason(exc)
+            if isinstance(exc, asyncio.TimeoutError):
+                logger.warning(
+                    "Train lookup timed out after %ss for %s-%s",
+                    settings.train_lookup_timeout_seconds,
+                    from_code,
+                    to_code,
+                )
+            else:
+                logger.warning(
+                    "Train lookup failed for %s-%s: %s: %s",
+                    from_code,
+                    to_code,
+                    type(exc).__name__,
+                    exc,
+                )
+            _mark_live_failure(reason)
+            return _timetable_result(
                 from_code,
                 to_code,
-                type(exc).__name__,
-                exc,
+                settings.train_lookup_max_results,
+                live_failure_reason=reason,
             )
-            return _unavailable(_failure_reason(exc))
 
     trains = _convert_trains(raw_trains, settings.train_lookup_max_results)
     if not trains:

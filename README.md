@@ -54,7 +54,7 @@ The current MVP includes:
 - Redis
 - WebSockets
 - Pydantic Settings
-- `fast-flights` for free live air fares and `ntes-client` for free train schedules
+- `fast-flights` for free live air fares, `ntes-client` for live train schedules, and a bundled DataMeet timetable fallback
 
 ### AI
 
@@ -308,10 +308,12 @@ add the web app's origin to the backend's `CORS_ORIGINS`. See [`web/README.md`](
 | `FAST_FLIGHTS_READER_API_KEY` | No | Optional bearer token for the configured reader endpoint |
 | `FAST_FLIGHTS_READER_TIMEOUT_SECONDS` | No | Per-attempt timeout for the reader fallback request, defaults to `15` |
 | `FAST_FLIGHTS_READER_TARGET_URLS` | No | Comma-separated Google Flights base URLs tried in order through the reader. Defaults to Google Flights `/search` and root URLs on `google.co.in` and `google.com` |
-| `TRAIN_LOOKUP_ENABLED` | No | Enables free direct train schedule lookups via the unofficial `ntes-client` library, defaults to `true` |
+| `TRAIN_LOOKUP_ENABLED` | No | Enables live direct train schedule lookups via the unofficial `ntes-client` library, defaults to `true`. When `false`, the saved timetable fallback is used if enabled |
 | `TRAIN_LOOKUP_PROXY` | No | Optional proxy URL for the NTES lookup, such as `http://user:pass@host:8080` (or `host:port`). Useful when the host's IP is blocked by NTES. Invalid or blank values are ignored with a warning |
-| `TRAIN_LOOKUP_TIMEOUT_SECONDS` | No | Timeout for a train schedule lookup before falling back to provider links, defaults to `30` |
-| `TRAIN_LOOKUP_RETRIES` | No | Retry attempts for the train lookup request, defaults to `1` |
+| `TRAIN_LOOKUP_TIMEOUT_SECONDS` | No | Timeout for a live train lookup before using the saved timetable/provider links, defaults to `10` |
+| `TRAIN_LOOKUP_RETRIES` | No | Retry attempts for the live train lookup request, defaults to `1` |
+| `TRAIN_LOOKUP_COOLDOWN_SECONDS` | No | How long to skip live NTES attempts after a failure and use the saved timetable instead, defaults to `300` (`0` disables the cooldown) |
+| `TRAIN_TIMETABLE_FALLBACK_ENABLED` | No | Enables the bundled saved train timetable fallback when live lookups fail or are disabled, defaults to `true` |
 | `TRAIN_LOOKUP_CACHE_SECONDS` | No | In-memory cache lifetime for identical train route searches, defaults to `300` |
 | `TRAIN_LOOKUP_MAX_RESULTS` | No | Maximum direct trains returned per search, defaults to `30` |
 
@@ -397,10 +399,12 @@ The backend is mounted under `/api/v1`.
 - Air mode includes free live fare lookups powered by the default (free) `fast-flights` library, which reads Google Flights results without an API key. It returns itinerary price, airlines, per-segment airports/times/duration/aircraft, stops, carbon estimates, and airline/alliance metadata.
 - Air searches support one-way, round-trip, and multi-city legs, plus passenger counts, cabin class, currency, language, and filters for stops, airlines/alliances, connecting airports, departure/arrival hour windows, max duration, layovers, bag counts, max price, emissions preference, separate/self-transfer tickets, and basic economy.
 - Live fare lookups are best-effort: successful results are cached briefly in memory (`FAST_FLIGHTS_CACHE_SECONDS`), failures are not cached so a retry can succeed immediately, and searches are rate-limited per IP. When the lookup fails, times out, or finds no matches, the API still returns provider links with a plain-language message.
-- Train mode returns free direct train schedules (train number/name, boarding and destination stations, departure/arrival times, duration, scheduled run days, and classes) from the unofficial `ntes-client` library, plus provider links for fares, seat availability, and booking. Train results are cached in memory (`TRAIN_LOOKUP_CACHE_SECONDS`), failures are not cached, and searches are rate-limited per IP. When a lookup fails, times out, or finds no direct trains, the API still returns provider links with a plain-language message. Bus mode remains provider links only.
+- Train mode returns free direct train schedules (train number/name, boarding and destination stations, departure/arrival times, duration, scheduled run days when available, and classes) from the unofficial `ntes-client` library, plus provider links for fares, seat availability, and booking. Live results are cached in memory (`TRAIN_LOOKUP_CACHE_SECONDS`), failures are not cached, and searches are rate-limited per IP. A successful live lookup returns `train_search_status="ok"`; when live lookups fail, time out, or are disabled, the API falls back to the bundled saved timetable (`train_search_status="timetable"`) and still returns provider links. When no timetable trains match, the API returns provider links with a plain-language message. Bus mode remains provider links only.
+- The saved timetable is a compact gzipped extract of the public-domain [DataMeet railways](https://github.com/datameet/railways) schedules and trains datasets. It is intentionally a fallback: it may be older than live NTES data and does not include run-day information.
+- After a live lookup failure, the API skips live NTES attempts for `TRAIN_LOOKUP_COOLDOWN_SECONDS` (default `300`) so later searches fall back immediately. Set `TRAIN_LOOKUP_ENABLED=false` to use the saved timetable directly, or `TRAIN_TIMETABLE_FALLBACK_ENABLED=false` to disable the saved timetable and return provider links only when live lookups are unavailable.
 - Each train search logs a compact `Train result:` line at `INFO` with the status, route, result count, and up to five sample trains.
-- Train station autocomplete uses a bundled subset of the public-domain [DataMeet railways](https://github.com/datameet/railways) dataset. Refresh it with `backend/.venv/bin/python backend/scripts/build_train_stations_data.py`.
-- `ntes-client` talks to the public NTES endpoints without an API key and is not an official partner API. Some cloud hosts may be blocked by NTES; set `TRAIN_LOOKUP_PROXY` to route lookups through an allowed proxy if needed. NTES endpoints can change; keep provider links as the fallback and disable live train lookups with `TRAIN_LOOKUP_ENABLED=false` if needed.
+- Train station autocomplete uses a bundled subset of the public-domain [DataMeet railways](https://github.com/datameet/railways) dataset. Refresh the station data with `backend/.venv/bin/python backend/scripts/build_train_stations_data.py` and the saved timetable with `backend/.venv/bin/python backend/scripts/build_train_routes_data.py`.
+- `ntes-client` talks to the public NTES endpoints without an API key and is not an official partner API. Some cloud hosts may be blocked by NTES; set `TRAIN_LOOKUP_PROXY` to route live lookups through an allowed proxy if needed, or rely on the saved timetable fallback. NTES endpoints can change; keep provider links as the fallback and disable live train lookups with `TRAIN_LOOKUP_ENABLED=false` if needed.
 - Each air search logs a compact `Flight fare result:` line at `INFO` with the status, route, passengers, currency, result count, and up to five sample fares (price, airlines, stops, route, times). Set `LOG_LEVEL=INFO` (default) or lower to see it in production logs.
 - It is structured to support official provider APIs or MCP-based adapters later.
 - Air mode also includes debounced airport autocomplete from a bundled subset of the public-domain [OurAirports](https://ourairports.com/data/) dataset (scheduled-service airports with IATA codes). Refresh it with `backend/.venv/bin/python backend/scripts/build_airports_data.py`.
@@ -457,7 +461,7 @@ High-level sequence:
 - OTP auth is still a development scaffold
 - Push notifications are not fully wired
 - Air ticket fares use the free, unofficial `fast-flights` Google Flights lookup and are best-effort
-- Train schedules use the free, unofficial `ntes-client` NTES lookup and are best-effort; train fares/availability and bus results are booking-site links
+- Train schedules use the free, unofficial `ntes-client` NTES lookup when reachable and a bundled saved DataMeet timetable otherwise; both are best-effort, and train fares/availability and bus results are booking-site links
 - Guardian discovery is MVP-grade and does not yet use PostGIS
 - This should not be treated as production-ready emergency infrastructure
 
